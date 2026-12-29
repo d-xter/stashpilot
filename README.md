@@ -94,3 +94,8 @@ Not in git: `settings.json` (settings and quest progress), `cache/` (downloads, 
 
 Prices, quests and maps: [tarkov.dev](https://tarkov.dev). Key info, map pictures and missing quests:
 [Escape from Tarkov Wiki](https://escapefromtarkov.fandom.com). Not affiliated with Battlestate Games.
+
+## License
+
+[GNU General Public License v3.0](LICENSE). You may use, change and share StashPilot. Whoever passes it on, changed or
+not, must include the source code under this same license. It comes without any warranty.
