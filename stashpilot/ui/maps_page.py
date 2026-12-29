@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (QCheckBox, QFileDialog, QFrame, QHBoxLayout, QLab
 
 from ..core import prices, raidshot, scan
 from ..core.keys import API_TTL, WIKI, _values
-from .map_view import MapView
+from .map_view import Drawing, MapView
 from ..core.planner import Plan
 from .quest_panels import PlanPanel, QuestPanel
 from .raid_panels import LeaveDialog, RaidList, StepCard
@@ -110,6 +110,21 @@ def pictures(got):
             return False
     with ThreadPoolExecutor(6) as pool:
         return sum(pool.map(one, pages)) < len(todo)
+
+
+def drawings(got, names):
+    """For pictures that the wiki does not give, it refuses some connections: the drawing of the map instead."""
+    for name in names:
+        try:
+            drawn = Drawing(name.lower().replace(" ", "-")).image.scaledToWidth(1000, Qt.SmoothTransformation)
+        except Exception:           # no drawing of this map, or offline: the card stays grey
+            continue
+        image = QImage(drawn.size(), QImage.Format_RGB32)
+        image.fill(QColor(20, 22, 24))
+        p = QPainter(image)
+        p.drawImage(0, 0, drawn)
+        p.end()
+        got(name, image)
 
 
 class MapCard(QWidget):
@@ -241,8 +256,20 @@ class MapGrid(QWidget):
             threading.Thread(target=self.facts_work, args=(mode,), daemon=True).start()
         if not self.complete and not self.busy:
             self.busy = True
-            threading.Thread(target=lambda: self.finished.emit(pictures(self.got_image.emit)),
-                             daemon=True).start()
+            shown = {name for name, card in self.cards.items() if card.image}
+            threading.Thread(target=self.pictures_work, args=(shown,), daemon=True).start()
+
+    def pictures_work(self, shown):
+        def got(name, image):
+            shown.add(name)
+            self.got_image.emit(name, image)
+        try:
+            missing = pictures(got)
+            if missing:
+                drawings(got, [name for name in MAPS if name not in shown])
+            self.finished.emit(missing)
+        except RuntimeError:        # the window is closed
+            pass
 
     def facts_work(self, mode):
         try:
@@ -263,7 +290,7 @@ class MapGrid(QWidget):
 
     def on_finished(self, missing):
         self.busy, self.complete = False, not missing
-        self.status("Could not download all map pictures. Open Maps again to retry." if missing
+        self.status("The wiki did not give all map pictures, so some maps show their drawing. Open Maps again to retry." if missing
                     else "Map pictures: Escape from Tarkov Wiki. Raid info: tarkov.dev.")
 
     def resizeEvent(self, _):
