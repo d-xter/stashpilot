@@ -12,8 +12,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from PySide6.QtCore import QPointF, QRectF, QStandardPaths, Qt, QTimer, Signal
-from PySide6.QtGui import (QColor, QFont, QFontMetricsF, QImage, QLinearGradient, QPainter,
-                           QPainterPath, QPen, QPixmap)
+from PySide6.QtGui import (QColor, QFont, QFontMetricsF, QImage, QKeySequence, QLinearGradient, QPainter,
+                           QPainterPath, QPen, QPixmap, QShortcut)
 from PySide6.QtWidgets import (QCheckBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QSizePolicy, QSplitter, QStackedWidget,
                                QVBoxLayout, QWidget)
 
@@ -351,11 +351,17 @@ class MapsPage(QWidget):
         self.through.clicked.connect(self.go_through)
         self.undo.clicked.connect(self.go_back)
         self.stay.clicked.connect(self.cancel_trip)
+        self.undo_step = QPushButton()
+        self.undo_step.setStyleSheet(style)
+        self.undo_step.clicked.connect(self.undo_done)
+        QShortcut(QKeySequence.Undo, self, self.undo_done, context=Qt.WidgetWithChildrenShortcut)
+        self.again = None               # step to show again when the next plan is ready
         self.hint = QLabel()
         self.hint.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)     # never makes the window wider
         top = QHBoxLayout()
         top.addWidget(self.back)
         top.addWidget(self.hint, 1)
+        top.addWidget(self.undo_step)
         top.addWidget(self.transits)
         top.addWidget(self.onward)
         top.addWidget(self.shot)
@@ -443,6 +449,7 @@ class MapsPage(QWidget):
         self.mine.setVisible(opened and not self.adding.isChecked())
         self.text.setVisible(opened)
         self.side.setVisible(opened or self.toggle.isChecked())
+        self.show_undo()
         self.show_clock()
 
     def toggled(self, on):
@@ -616,6 +623,7 @@ class MapsPage(QWidget):
 
     def refresh(self):
         """Your quests changed: new numbers on the cards, new lists, new plan."""
+        self.show_undo()
         book, mine = self.quests.book, self.quests.active()
         for name, card in self.grid.cards.items():
             quests = [q for q in book.quests if name in q.maps] if book else None
@@ -809,7 +817,8 @@ class MapsPage(QWidget):
     def on_planned(self, job, plan, error):
         if job != self.job or not self.place or not self.quests.book:       # outdated
             return
-        old = self.plan.stops[self.stop - 1].tasks[0][3] if self.stop and self.plan else None
+        old = self.again or (self.plan.stops[self.stop - 1].tasks[0][3] if self.stop and self.plan else None)
+        self.again = None
         self.plan = plan
         self.text.show_plan(plan, self.owned(), self.start is not None, error, self.exits_text(), self.later_text())
         # the card stays with its step, also when that has another number now
@@ -866,10 +875,46 @@ class MapsPage(QWidget):
                 l.append(goal)
             elif not on and goal in l:
                 l.remove(goal)
+        ticks = self.quests.saved("map_ticks")
+        ticks[:] = [g for g in ticks if g != goal][-49:] + [goal] * on
         self.save()
+        self.show_undo()
         self.quests.fill()
         # after the click is over: the card is made again
         QTimer.singleShot(0, self.draw if self.in_raid_here() else self.make_plan)
+
+    def last_done(self):
+        """The step you marked last on a map, if it still is. -> (quest, goal) or None"""
+        finished = self.finished()
+        goal = next((g for g in reversed(self.quests.saved("map_ticks")) if g in finished), None)
+        return next(((q, g) for q in self.quests.book.quests for g in q.goals if g.id == goal),
+                    None) if goal and self.quests.book else None
+
+    def show_undo(self):
+        last = self.last_done()
+        self.undo_step.setVisible(bool(last))
+        if last:
+            quest, goal = last
+            name = quest.name if len(quest.name) < 25 else quest.name[:23] + "…"
+            self.undo_step.setText("↶  Undo: " + name.replace("&", "&&"))
+            self.undo_step.setToolTip(f"<qt>Not done after all (Ctrl+Z):<br><b>{html.escape(quest.name)}</b><br>"
+                                      f"{html.escape(goal.text)}</qt>")
+
+    def undo_done(self):
+        """Takes back the last “Done” on a map. Press again for the one before it."""
+        last = self.last_done()
+        if not last:
+            return
+        quest, goal = last
+        self.again = goal.id
+        self.step_done(goal.id, False)
+        if self.in_raid_here():         # the plan stays as it is
+            self.again = None
+            n = next((n for n, s in enumerate(self.plan.stops if self.plan else [], 1)
+                      if any(t[3] == goal.id for t in s.tasks)), 0)
+            if n:
+                self.stop = n
+        self.status(f"Not done any more: {quest.name}, {goal.text}")
 
     # ---- raid
     def now(self):

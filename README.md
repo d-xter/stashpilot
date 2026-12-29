@@ -18,7 +18,8 @@ The home screen has two sections. Paste a stash screenshot anywhere and it opens
 - **Maps**: tick your quests, get a route with things to bring, and follow a raid step by step.
   In a raid, press O twice and Print Screen, then give that picture to the app: the route starts where you
   stand and ends at an extract you have.
-  Click a transit to plan two maps in one raid, with one quest list and one list of things to bring
+  Click a transit to plan two maps in one raid, with one quest list and one list of things to bring.
+  Marked a step as done by mistake? Press Undo above the map, or Ctrl+Z
 - **Quest Guide**: plans your next raids, ranks your quests and lists the items and keys to get
 - **Sync quests** (in Maps and Quest Guide): gets started, completed and failed quests from the game's logs,
   leaves out everything from before a reset, and shows the changes before saving them

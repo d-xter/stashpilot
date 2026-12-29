@@ -31,7 +31,7 @@ SETTINGS = ROOT / "settings.json"
 DEFAULTS = {"mode": "PvP", "threshold": 10000, "level": 79, "skip_wishlist": True, "dogtags": True, "view": "home", "last": {},
             "keep": [], "ammo_damage": 0, "ammo_pen": 40, "ammo_both": True, "ammo_flesh": False,
             "quests_open": True, "quests_show": "open",
-            "quests_active": {}, "quests_steps": {}, "quests_done": {}, "quests_off": {}, "raid": None, "shots_folder": "", "use_transits": False,
+            "quests_active": {}, "quests_steps": {}, "map_ticks": {}, "quests_done": {}, "quests_off": {}, "raid": None, "shots_folder": "", "use_transits": False,
             "quests_synced": {}, "logs_folder": "",
             "flip_least": 2000, "flip_hours": "6 hours", "flip_earlier": True, "flip_worn": False,
             "guide_focus": "Balanced", "guide_goal": {}, "guide_raids": 5, "guide_most": 8, "guide_pace": "Normal",
