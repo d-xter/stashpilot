@@ -23,8 +23,8 @@ The home screen has three sections. Paste a stash screenshot anywhere and it ope
 **Quests**
 
 - **Maps**: tick your quests, get a route with things to bring, and follow a raid step by step.
-  In a raid, press O twice and Print Screen, then give that picture to the app: the route starts where you
-  stand and ends at an extract you have.
+  In a raid, press O twice and Print Screen, then click Raid screenshot. It takes your newest Tarkov screenshot
+  of the last 5 minutes by itself, or lets you choose one. The route starts where you stand and ends at an extract you have.
   Click a transit to plan two maps in one raid, with one quest list and one list of things to bring.
   Marked a step as done by mistake? Press Undo above the map, or Ctrl+Z
 - **Quest Guide**: plans your next raids, ranks your quests and lists the items and keys to get
@@ -34,9 +34,10 @@ The home screen has three sections. Paste a stash screenshot anywhere and it ope
   with the group code. Anyone with the code can read them, so only give it to people you play with.
   “Done for everyone” on a step of the map also marks it for the friends who have that quest.
   Choose a map there and one button opens it in Maps with only the quests you have together.
-  Mark who died, and they are left out until their next raid
-- **Gun builder**: click your trader levels once and pick a gun. It finds the build with the best ergonomics,
-  the lowest recoil or a balance of both, with the parts you can buy now, including what your completed quests
+  Mark who died, and they are left out until their next raid. Kick removes a player for everyone; someone who
+  still has the code can join again
+- **Gun builder**: click your trader levels once and pick a gun. It finds the meta build (low recoil first,
+  ergonomics to about 50, parts worth their price), the lowest recoil, the best ergonomics or a balance, with the parts you can buy now, including what your completed quests
   unlocked. “Quest guns” makes the cheapest gun that meets everything a Gunsmith quest asks for, and marks the
   parts that you cannot buy yet
 - **Sync quests** (in Maps and Quest Guide): gets started, completed and failed quests from the game's logs,

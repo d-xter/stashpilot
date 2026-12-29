@@ -73,7 +73,8 @@ def check(s):
         if isinstance(v, list) else []
     gave = [[word(g[0], 80), g[1] is True, when(g[2]), words(g[3])] for g in marks(s.get("gave"), 4)]
     dead = [[word(g[0], 40), g[1] is True, when(g[2])] for g in marks(s.get("dead"), 3)]
-    out = dict(id=word(s.get("id"), 40), name=word(s.get("name"), 20).strip() or "?", mode=word(s.get("mode"), 20),
+    kicked = [[word(g[0], 40), when(g[1])] for g in marks(s.get("kicked"), 2)]
+    out = dict(kicked=kicked, id=word(s.get("id"), 40), name=word(s.get("name"), 20).strip() or "?", mode=word(s.get("mode"), 20),
                active=words(s.get("active")), steps=words(s.get("steps")), raid=word(s.get("raid"), 40),
                gave=gave, dead=dead, since=when(s.get("since")), joined=when(s.get("joined")), time=when(s.get("time")), bye=s.get("bye") is True)
     return out if out["id"] and out["time"] else None

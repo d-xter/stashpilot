@@ -43,8 +43,8 @@ DEFAULTS = {"mode": "PvP", "threshold": 10000, "level": 79, "skip_wishlist": Tru
             "guide_scavs": 6, "guide_pmcs": 3, "guide_keys": 500_000, "guide_avoid": [],
             "guide_pins": {}, "guide_counts": {}, "guide_have": {},
             "hideout": {}, "hideout_skip": {}, "mark_hideout": True, "mark_quest": True,
-            "trader_levels": {}, "guns_flea": False, "guns_barters": False, "guns_tab": "best", "guns_goal": "Balanced",
-            "guns_sight": "Any sight", "guns_silenced": False, "guns_rounds": 0, "guns_budget": 0,
+            "trader_levels": {}, "guns_flea": False, "guns_barters": False, "guns_tab": "best", "guns_aim": "Meta",
+            "guns_optic": "Fitting sight", "guns_silenced": False, "guns_rounds": 0, "guns_budget": 0,
             "loot_what": "money", "loot_docs_off": [], "loot_box": "Safe", "loot_item": "", "loot_minutes": 20,
             "loot_quests": False, "way_loot": "", "way_detour": "Some detour",
             "group": None, "group_name": "", "group_shared": True, "group_accept": True,
@@ -188,6 +188,7 @@ class Window(QMainWindow):
         self.results, self.job, self.scanner = None, 0, None     # None: nothing to show yet
         self.rows, self.prices = [], None       # prices: the Market now in use
         self.lock = threading.Lock()
+        self.no_guide = None                # the scan that key info was already asked for
         self.guide, self.guide_busy = None, False       # what keys are for, loaded when needed
 
         self.mode = QComboBox()
@@ -726,6 +727,12 @@ class Window(QMainWindow):
                            c["skip_wishlist"], c["dogtags"],
                            (c["ammo_damage"], c["ammo_pen"], c["ammo_both"],
                             c["ammo_flesh"]) if ammo else None, self.hideout.needed(mode))
+        if not ammo and any(r.item and r.item.is_key for r in self.results):
+            if self.guide and self.guide.mode == mode:
+                self.scanner.key_quests(self.results, self.guide, self.maps.quests.standing_of)
+            elif not self.guide_busy and self.no_guide != (mode, id(self.results)):
+                self.no_guide = mode, id(self.results)      # once for each scan, also when it fails
+                self.load_guide(self.scanner.market, quiet=True)
         self.show_marked()
         t = scan.totals(self.results)
         self.total.setText("<b>Sell to traders: {:,} ₽</b><br>".format(sum(v for _, v in t.values()))
@@ -770,7 +777,8 @@ class Window(QMainWindow):
         self.table.setRowCount(len(groups))
         for n, g in enumerate(groups):
             r, i = g[0], g[0].item
-            notes = "; ".join(dict.fromkeys(t for x in g for t in (x.note, x.warn) if t))
+            quests = self.quests_text(r) if not ammo and i and i.is_key and r.quest_mark else ""
+            notes = "; ".join(dict.fromkeys(t for x in g for t in (quests, x.note, x.warn) if t))
             cells = [i.name if i else f"“{r.slot.text}”", LABELS[r.verdict],
                      f"{i.trader} {sum(x.value for x in g):,}" if i and i.trader else "",
                      f"{i.flea:,}" if r.net is not None else "",
@@ -798,6 +806,8 @@ class Window(QMainWindow):
                     cell.setBackground(QColor(*color))
                     cell.setForeground(QColor(*scan.text_on(color)))
                 cell.setToolTip(notes)
+                if quests and col == len(cells) - 1:
+                    cell.setForeground(QColor(*scan.QUEST_TAGS[r.quest_mark]))
                 if col == 1 and r.verdict in scan.NEEDED:
                     cell.setForeground(QColor(*scan.NEEDED[r.verdict]))
                 if r.warn and (col == len(cells) - 1 or col == 3 and not ammo):
@@ -931,9 +941,10 @@ class Window(QMainWindow):
         self.maps.load(MODES[self.mode.currentText()])
 
     # ---- keys
-    def load_guide(self, market):
+    def load_guide(self, market, quiet=False):
         self.guide_busy = True
-        self.view.show_panel("Loading key info…", "Maps, quests and loot for every key")
+        if not quiet:
+            self.view.show_panel("Loading key info…", "Maps, quests and loot for every key")
 
         def work():
             try:
@@ -946,6 +957,8 @@ class Window(QMainWindow):
         self.guide_busy = False
         if self.cfg["view"] != "keys" or self.results is None:
             self.guide = guide or self.guide
+            if guide and self.results is not None and self.cfg["view"] in ("trader", "flea"):
+                self.refresh()              # now the keys in it can tell about their quests
         elif error:
             self.view.show_panel("Could not load key info", error, busy=False)
         else:
@@ -957,6 +970,8 @@ class Window(QMainWindow):
         if self.guide is None or self.guide.mode != self.scanner.market.mode:
             if not self.guide_busy:
                 self.load_guide(self.scanner.market)
+            else:                           # already loading, for another view
+                self.view.show_panel("Loading key info…", "Maps, quests and loot for every key")
             return
         self.maps.quests.load(self.guide.mode)
         self.scanner.judge_keys(self.results, self.guide, self.maps.quests.standing_of)

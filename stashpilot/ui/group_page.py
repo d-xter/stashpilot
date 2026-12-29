@@ -57,6 +57,7 @@ class Group(QObject):
     def now(self):
         """The group you are in, or None: {code, id, joined, members: {id: state}, sent: the others heard of you,
         gave: [[goal, done, time, ids of the dead]] steps you marked for everyone,
+        kicked: {member: time} who was removed, by you or a friend,
         dead: [[member, dead, time, start of your raid]] who you marked as dead or alive, taken: {member/goal: [time, your goal or ""]}}"""
         return self.cfg["group"]
 
@@ -109,7 +110,8 @@ class Group(QObject):
             steps = [s for s in steps if s in goals]
         raid = self.cfg["raid"]
         return dict(id=g["id"], name=self.cfg["group_name"], mode=mode, active=list(active), steps=list(steps),
-                    raid=raid["place"] if raid and raid["mode"] == mode else "", gave=g.get("gave", []), dead=self.marks(), since=self.raid_start(), joined=g["joined"], time=time.time())
+                    raid=raid["place"] if raid and raid["mode"] == mode else "", gave=g.get("gave", []),
+                    kicked=[[who, when] for who, when in self.kicked().items()][-20:], dead=self.marks(), since=self.raid_start(), joined=g["joined"], time=time.time())
 
     @staticmethod
     def same(a, b):
@@ -182,6 +184,21 @@ class Group(QObject):
         ids = {q.id for q in self.quests.book.quests if plain(q.name) == plain(quest.name)} if self.quests.book else {quest.id}
         return [m["name"] for m in self.members()[1:] 
                 if m["mode"] == me["mode"] and ids & set(m["active"]) and not self.is_dead(m)]
+
+    # ---- removing somebody
+    def kicked(self):
+        """Who was removed. -> {member: time}. Forgotten when they would have been dropped anyway"""
+        return {who: when for who, when in self.now().get("kicked", {}).items() if time.time() - when < group.GONE}
+
+    def kick(self, who):
+        """Removes a player for everyone. The app of that player leaves the group when it hears of it."""
+        g = self.now()
+        if g and who != g["id"]:
+            g["kicked"] = self.kicked() | {who: time.time()}
+            g["members"].pop(who, None)
+            self.save()
+            self.note()
+            self.changed.emit()
 
     # ---- who is dead
     def raid_start(self):
@@ -276,8 +293,18 @@ class Group(QObject):
 
     def on_received(self, code, state):
         g = self.now()
-        if not g or g["code"] != code or state["id"] == g["id"]:
+        if not g or g["code"] != code or state["id"] == g["id"] or state["id"] in self.kicked():
             return
+        out = {who: when for who, when in state["kicked"] if time.time() - when < group.GONE}
+        if g["id"] in out:
+            self.leave("You were removed from the group. To come back, enter the group code again.")
+            return
+        if out.keys() - self.kicked().keys():       # passed on too, for friends who are away now
+            g["kicked"] = self.kicked() | out
+            for who in out:
+                gone = g["members"].pop(who, None)
+                if gone:
+                    self.news.emit(f"{gone['name']} was removed from the group by {state['name']}")
         old, before = g["members"].get(state["id"]), {who: dead for who, _, dead in self.players()}
         if old and old["time"] >= state["time"]:
             return
@@ -472,6 +499,13 @@ class GroupPage(QWidget):
                                 "You can come back with the same code.") == QMessageBox.Yes:
             self.group.leave()
 
+    def kick(self, who, name):
+        if QMessageBox.question(self, "Remove from group", f"Remove {name} from the group, for everyone?\n\nAnyone who still "
+                                "has the group code can join again. To keep somebody out for good, leave and make a new group.") \
+                == QMessageBox.Yes:
+            self.group.kick(who)
+            self.status(f"Removed {name} from the group.")
+
     def shared_toggled(self, on):
         self.cfg["group_shared"] = on
         self.save()
@@ -529,7 +563,17 @@ class GroupPage(QWidget):
                             "Leaves this player out of the quest progress until their next raid")
             mark.setStyleSheet(BUTTON.replace("6px 16px", "4px 9px"))
             mark.clicked.connect(lambda _=False, who=m["id"], dead=dead: self.group.set_dead(who, not dead))
-            inside.addWidget(mark, 0, Qt.AlignTop)
+            side = QVBoxLayout()
+            side.setSpacing(4)
+            side.addWidget(mark)
+            if n:
+                kick = QPushButton("Kick")
+                kick.setToolTip("Remove this player from the group, for everyone")
+                kick.setStyleSheet(BUTTON.replace("6px 16px", "4px 9px"))
+                kick.clicked.connect(lambda _=False, who=m["id"], name=m["name"]: self.kick(who, name))
+                side.addWidget(kick)
+            side.addStretch()
+            inside.addLayout(side)
             self.players.addWidget(card, 1)
         for _ in range(group.MOST - len(people)):
             free = QLabel("Free place", alignment=Qt.AlignCenter)

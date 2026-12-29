@@ -7,8 +7,9 @@ from .theme import deck, font
 
 SCAN = "In the game, open your stash and press <b>Win+Shift+S</b> to take a screenshot. Then press <b>Ctrl+V</b> here."
 CHECK = "<b>Orange</b> means: look yourself. The item was not read for sure, or its value depends on what is on it."
-RAID = ("Press <b>Enter raid</b> when you go in. In the raid, press O twice and then Print Screen, and give that picture to "
-        "<b>Raid screenshot</b>: the route starts where you stand and ends at an extract you have.")
+RAID = ("Press <b>Enter raid</b> when you go in. In the raid, press O twice and then Print Screen, and press "
+        "<b>Raid screenshot</b>. It takes your newest Tarkov screenshot of the last 5 minutes by itself "
+        "(right-click to choose one). The route starts where you stand and ends at an extract you have.")
 # view -> (title, what it is for, how to use it, good to know)
 HELP = {
     "home": ("StashPilot", "It tells you what your loot is worth, plans your raids and helps you build your hideout and guns.", [
@@ -22,12 +23,14 @@ HELP = {
         SCAN, "Every item gets a frame in the colour of its best trader, with the price. The list on the right adds it all up.",
         "<b>Flea must earn extra</b>: only when the flea earns this much more after its fee, an item is left for the flea.",
         "<b>Needed for</b>: items that your hideout or a quest still takes are marked, so you do not sell them."], [
-        CHECK, "Double-click an item in the list to always keep it. Do it again to undo that.",
+        CHECK, "On keys, <b>Quest done</b> means that you completed every quest it is for. <b>Quest open</b>: one still needs it.",
+        "Double-click an item in the list to always keep it. Do it again to undo that.",
         "Prices are for full condition: worn armor, used meds and keys bring less."]),
     "flea": ("Sell on flea", "Shows which items earn more on the flea market than at a trader, with the fee taken off.", [
         SCAN, "Green items are worth the trouble. The number with a + is what you earn on top of the best trader.",
         "Raise <b>Flea must earn extra</b> to only see the bigger wins."], [
         "Prices are from the last check by tarkov.dev, not live. A ⚠ tells when one is old or there are few offers.",
+        "On keys, <b>Quest done</b> means that you completed every quest it is for. <b>Quest open</b>: one still needs it.",
         "“Keep for flea” means that your level is too low to sell it there now.", CHECK]),
     "ammo": ("Ammo", "Shows which rounds are worth keeping and which you can sell.", [
         SCAN, "Set the least <b>flesh damage</b> and <b>penetration</b> you want. Everything that reaches it is marked to keep.",
@@ -73,15 +76,18 @@ HELP = {
         "One of you makes a group and sends the code to the others.",
         "The list shows who has which quest, how far everyone is and which map suits the group.",
         "One button opens a map with only the quests that you have together.",
+        "<b>Kick</b> removes a player for everyone. With the code they can join again, so make a new group to keep somebody out.",
         "“Done for everyone” on a step marks it for your friends too."], [
         "Your name, quests, mode and raid map go through the public relay ntfy.sh, encrypted with the code. "
         "Only give the code to people you play with."]),
     "guns": ("Gun builder", "Finds the best build of a gun with the parts that you can buy now, and builds the guns that quests ask for.", [
         "Click the loyalty level you have at each trader. You do that once.",
-        "<b>Best builds</b>: pick a gun, then choose between the lowest recoil, the best ergonomics or a balance of both. Add a sight, a "
+        "<b>Best builds</b>: pick a gun, then what counts. <b>Meta</b> is what most experienced players build: low recoil first, "
+        "ergonomics to about 50, and parts that are worth their price. Change the sight, or add a "
         "suppressor, a magazine size or a budget if you like.",
         "<b>Quest guns</b>: pick a quest and get the cheapest gun that meets everything it asks for.",
         "Buy the top line first. Below it stand the parts, each under the part it goes on, with who sells it."], [
+        "Every gun gets one sight, at least a magazine of the normal size, and no parts that only add a point.",
         "Red parts you cannot buy yet. The text tells which trader level or quest is missing.",
         "Parts that a quest unlocks only count when you completed it, so sync your quests.",
         "Without a budget it takes the best, not the cheapest. A budget often gives nearly the same gun for much less.",

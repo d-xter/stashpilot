@@ -39,6 +39,12 @@ class Result:
         return bool(self.quests) and all(state == "done" for _, state in self.quests)
 
     @property
+    def quest_mark(self):
+        """For the views that tell what to sell. -> "Quest done", "Quest open", or "" if it is for no quest or not known"""
+        states = [state for _, state in self.quests]
+        return "Quest done" if self.quests_over else "Quest open" if "mine" in states or "new" in states else ""
+
+    @property
     def key_use(self):
         """What the key is still good for: as KeyInfo.use, or "done"."""
         return {"quest": "done", "both": "loot"}.get(self.key.use, self.key.use) if self.quests_over else self.key.use
@@ -425,6 +431,15 @@ class Scanner:
             r.quests = [(q, standing(q)) for q in dict.fromkeys(q for a in options for q in guide.info[a.id].quests)]
         return results
 
+    @staticmethod
+    def key_quests(results, guide, standing):
+        """Only looks up the quests of keys, for the views that tell what to sell."""
+        for r in results:
+            r.quests = []
+            if r.item and r.item.is_key:
+                options = [a for a in [r.item, *r.alts] if a.id in guide.info]
+                r.quests = [(q, standing(q)) for q in dict.fromkeys(q for a in options for q in guide.info[a.id].quests)]
+
     def judge_ammo(self, img, results, keep, skip_wishlist, damage, pen, both, flesh=False):
         def reaches(i):
             return (all if both else any)((i.total_damage >= damage, i.pen >= pen))
@@ -495,6 +510,19 @@ def short_price(v):
 
 
 FLEA_COLOR = (90, 225, 130)
+QUEST_TAGS = {"Quest done": (110, 210, 120), "Quest open": (250, 205, 60)}
+
+
+def quest_tag(d, r, x, y, w):
+    """On a key, at the top: whether its quests are completed"""
+    text = r.quest_mark
+    if text:
+        size = max(9, round(r.slot.pitch * 0.16))
+        while size > 7 and d.textlength(text, font=ImageFont.truetype("arialbd.ttf", size)) > w - 12:
+            size -= 1
+        font = ImageFont.truetype("arialbd.ttf", size)
+        d.rectangle((x + 3, y + 3, x + 9 + d.textlength(text, font=font), y + size + 7), fill=QUEST_TAGS[text] + (255,))
+        d.text((x + 6, y + 4), text, font=font, fill=(0, 0, 0, 255))
 
 
 def draw(img, results, view="trader"):
@@ -508,6 +536,8 @@ def draw(img, results, view="trader"):
         x, y, w, h = r.slot.rect()
         if r.verdict not in shown and r.verdict not in COLORS and r.verdict not in NEEDED:
             d.rectangle((x + 1, y + 1, x + w - 1, y + h - 1), fill=(0, 0, 0, 120))
+            if view in ("trader", "flea"):
+                quest_tag(d, r, x, y, w)
             continue
         c = (trader_color(r.item.trader) if r.verdict == "trader" else
              KEY_COLORS[r.key_use] if r.verdict == "key" else
@@ -539,6 +569,8 @@ def draw(img, results, view="trader"):
         bh = (size + 2) * len(lines) + 4
         bw = max(d.textlength(t, font=font) for t in lines) + 8
         by = min(y + h, pic.height) - bh - 4
+        if view in ("trader", "flea"):
+            quest_tag(d, r, x, y, w)
         d.rectangle((x + 4, by, x + 4 + bw, by + bh), fill=(0, 0, 0, 215))
         for n, t in enumerate(lines):
             d.text((x + 8, by + 1 + n * (size + 2)), t, font=font,

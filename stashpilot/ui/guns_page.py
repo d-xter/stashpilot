@@ -17,7 +17,7 @@ from .theme import deck, icon
 
 COLUMNS = ["Part", "Slot", "Ergonomics", "Recoil", "Price", "Where"]
 WIDTHS = (330, 110, 85, 65, 90)
-SIGHTS = {"No sight needed": "", "Any sight": "any", "Red dot": "red dot", "Scope": "scope"}
+SIGHTS = {"Fitting sight": guns.AUTO, "Red dot": "red dot", "Scope": "scope", "Any sight": "any", "Iron sights": ""}
 BEST, QUESTS = "best", "quests"
 RED = QColor(255, 120, 105)
 STATES = {"mine": "you have it", "new": "later", "done": "done"}
@@ -89,12 +89,16 @@ class GunsPage(QWidget):
         # ---- on the right: the build
         self.aim = QComboBox()
         self.aim.addItems(guns.GOALS)
-        self.aim.setCurrentText(cfg["guns_goal"])
+        self.aim.setCurrentText(cfg["guns_aim"])
+        for n, goal in enumerate(guns.GOALS.values()):
+            self.aim.setItemData(n, goal.about, Qt.ToolTipRole)
+        self.aim.setToolTip("\n\n".join(f"{name}: {goal.about}" for name, goal in guns.GOALS.items()))
         self.sight = QComboBox()
         self.sight.addItems(SIGHTS)
-        self.sight.setCurrentText(cfg["guns_sight"])
+        self.sight.setCurrentText(cfg["guns_optic"])
+        self.sight.setToolTip("Fitting sight: a red dot, a scope on marksman and sniper rifles, iron sights on pistols and shotguns")
         self.silenced = QCheckBox("Suppressor", checked=cfg["guns_silenced"])
-        self.rounds = QSpinBox(maximum=100, singleStep=10, value=cfg["guns_rounds"], specialValueText="any size")
+        self.rounds = QSpinBox(maximum=100, singleStep=10, value=cfg["guns_rounds"], specialValueText="normal")
         self.budget = QSpinBox(maximum=10_000_000, singleStep=25_000, groupSeparatorShown=True, suffix=" ₽",
                                value=cfg["guns_budget"], specialValueText="no limit")
         self.options = QFrame()
@@ -225,7 +229,7 @@ class GunsPage(QWidget):
 
     def setting(self):
         self.cfg.update(guns_flea=self.flea.isChecked(), guns_barters=self.barters.isChecked(),
-                        guns_goal=self.aim.currentText(), guns_sight=self.sight.currentText(),
+                        guns_aim=self.aim.currentText(), guns_optic=self.sight.currentText(),
                         guns_silenced=self.silenced.isChecked(), guns_rounds=self.rounds.value(),
                         guns_budget=self.budget.value())
         self.save()
@@ -448,6 +452,7 @@ class GunsPage(QWidget):
         lines.append(f"Costs <b>{sum(sums.values()):,} ₽</b>" + (": " + ", ".join(
             f"{n} {v:,}" for n, v in sorted(sums.items(), key=lambda s: -s[1])) if len(sums) > 1 else "")
             + (", without the gun itself" if not b.base else ""))
+        lines += [f"<span style='color:#e8b846'>{t}</span>" for t in b.notes]
         if self.goal[0] == "quest":
             raw = self.list.currentItem().data(0, Qt.UserRole + 1)[0] if self.list.currentItem() else {}
             asks = []

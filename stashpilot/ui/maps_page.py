@@ -357,9 +357,13 @@ class MapsPage(QWidget):
         self.raid = deck(QPushButton(), "raid")
         self.shot = deck(QPushButton("Raid screenshot"), "paste")
         self.shot.setToolTip("In the game: press O twice so your extracts show, then Print Screen.\n"
-                             "Choose that picture here, or drop it on the window. Your route then starts where\n"
-                             "you stand and ends at an extract you have. Do it again later to go on from there.")
-        self.shot.clicked.connect(self.choose_shot)
+                             "Then click here: it takes your newest Tarkov screenshot of the last 5 minutes by itself.\n"
+                             "Your route then starts where you stand and ends at an extract you have.\n"
+                             "Right-click to choose another picture, or drop one on the window.")
+        self.shot.clicked.connect(self.latest_shot)
+        self.shot.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.shot.customContextMenuRequested.connect(self.choose_shot)
+        self.picked = ""                    # which screenshot was taken by itself, to tell you
         self.shot_read.connect(self.on_shot)
         for b in (self.back, self.toggle, self.adding, self.shot):
             b.setStyleSheet(style)
@@ -841,6 +845,18 @@ class MapsPage(QWidget):
         return str(Path(QStandardPaths.writableLocation(QStandardPaths.DocumentsLocation))
                    / "Escape from Tarkov" / "Screenshots")
 
+    def latest_shot(self):
+        """Reads the screenshot that you just made in the game. If there is none, you choose one."""
+        raid = self.now()
+        got = raidshot.newest(self.game_shots(), raid["since"]) if raid else None
+        if not got:
+            self.status("No Tarkov screenshot from the last 5 minutes of this raid found: choose one yourself.")
+            self.choose_shot()
+            return
+        old = got[1]
+        self.picked = "Took your screenshot from " + (f"{old:.0f} seconds ago. " if old < 90 else f"{old / 60:.0f} minutes ago. ")
+        self.read_shots([got[0]])
+
     def choose_shot(self):
         own = self.game_shots()         # those hold your position, so they come first
         folder = own if Path(own).is_dir() else self.cfg["shots_folder"]
@@ -879,10 +895,11 @@ class MapsPage(QWidget):
 
     def on_shot(self, raid, shots, error):
         self.shot.setEnabled(True)
+        picked, self.picked = self.picked, ""
         if raid is not self.now() or not self.in_raid_here():      # that raid is over
             return
         if error:
-            self.status("Could not read the screenshot: " + error)
+            self.status(picked + "Could not read the screenshot: " + error)
             return
         spot = next((s.spot for s in reversed(shots) if s.spot), None)
         exits = {}
@@ -891,10 +908,11 @@ class MapsPage(QWidget):
         other = next((s.other for s in shots if s.other), "")
         if other and not exits and other == self.target():      # you are already through the transit
             self.go_through()
+            self.picked = picked
             self.read_shots(self.given)
             return
         if other and not exits:
-            self.status(f"These are extracts of {other}, but this raid is on {self.place}. Nothing was changed.")
+            self.status(picked + f"These are extracts of {other}, but this raid is on {self.place}. Nothing was changed.")
             return
         off_map = spot and not self.view.covers(spot[0], spot[2])
         if off_map:
@@ -916,7 +934,7 @@ class MapsPage(QWidget):
         elif spot:
             said.append("No extracts read" + (", keeping the ones from before." if self.exits else
                         ": press O twice in the game before you take the screenshot."))
-        self.status(" ".join(said))
+        self.status(picked + " ".join(said))
         if spot or exits:
             self.fresh = True
             self.remember()

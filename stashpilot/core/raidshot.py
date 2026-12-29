@@ -5,6 +5,7 @@ read from the list that the game shows after pressing O twice.
 """
 import re
 import threading
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -15,6 +16,7 @@ NUMBER = r"(-?\d+(?:[.,]\d+)?(?:E-?\d+)?)"
 NAME = re.compile(rf"\d{{4}}-\d\d-\d\d\[\d\d-\d\d\]_?\s*{NUMBER},\s+{NUMBER},\s+{NUMBER}_", re.I)
 TIME = re.compile(r"\s*(?:[\d?]{1,2}\s*[:.]\s*[\d?]{1,2}|\?).*$")       # behind the name: time left, or ??:??:??
 LABEL = re.compile(r"^\W*(?:[E3]X\w{2,4}|TRANS\w{2})\s*[\dO]{1,2}(?!\d)\W*", re.I)      # EXFIL01, TRANSIT01
+RECENT, MARGIN = 5 * 60, 2 * 60      # seconds: how old a screenshot may be | how long before you pressed Enter raid
 _engine, _lock = None, threading.Lock()
 
 
@@ -43,6 +45,30 @@ def nearby(folders, when, most=180):
             if spot and abs(f.stat().st_mtime - when) <= most:
                 found.append((abs(f.stat().st_mtime - when), spot))
     return min(found)[1] if found else None
+
+
+def taken(f):
+    """When the game made this screenshot. Its name holds the local time in minutes, the file the exact time;
+    a file that was copied or synced later no longer knows, then the name counts."""
+    changed = f.stat().st_mtime
+    try:
+        named = time.mktime(time.strptime(f.name[:17], "%Y-%m-%d[%H-%M]"))
+    except (ValueError, OverflowError):
+        return changed
+    return changed if -5 <= changed - named <= 90 else named
+
+
+def newest(folder, since, now=None, recent=RECENT):
+    """The last screenshot of the game that belongs to the raid you are in: made in the last minutes, and not before
+    you entered (since) but for a small margin, as you may press Enter raid a bit late. -> (path, seconds old) or None"""
+    now, found = now or time.time(), []
+    for f in Path(folder).glob("*.png") if Path(folder).is_dir() else ():
+        try:
+            if NAME.search(f.name) and max(now - recent, since - MARGIN) <= (when := taken(f)) <= now + 60:
+                found.append((when, str(f)))
+        except OSError:             # gone meanwhile
+            pass
+    return (max(found)[1], max(0, now - max(found)[0])) if found else None
 
 
 def _plain(text):

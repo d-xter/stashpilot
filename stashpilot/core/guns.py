@@ -2,7 +2,10 @@
 
 Ergonomics, recoil, weight and price all simply add up over the parts. So the best filling of a slot does not depend
 on the other slots, and the best gun is found exactly, from the ends of the tree inwards. Only parts that exclude each
-other break that rule: then the search goes on without the one and without the other."""
+other break that rule: then the search goes on without the one and without the other.
+
+The stats alone would give guns that nobody uses: empty mounts for +1 ergonomics, 10-round magazines, sights on top of
+sights. So see Arsenal.sane for what a real gun does not have, and Goal.part for the least that a part must add."""
 import heapq
 import itertools
 from dataclasses import dataclass, field, replace
@@ -12,12 +15,42 @@ from .keys import API_TTL, _values
 
 SIGHTS, SILENCER, MAGAZINE = "5448fe7a4bdc2d6f028b456b", "550aa4cd4bdc2dd8348b456c", "5448bc234bdc2d3c308b4569"
 IRON = "55818ac54bdc2d5b648b456e"
+MOUNT, FRONT = "55818b224bdc2dde698b456f", {"55818a104bdc2db9688b4569", "56ea9461d2720b67698b456f", "555ef6e44bdc2de9068b457e"}
 RED_DOT = {"55818ad54bdc2ddc698b4569", "55818acf4bdc2dde698b456b"}
 SCOPE = {"55818ae44bdc2dde698b456c", "55818add4bdc2d5b648b456f"}
+OPTICS = RED_DOT | SCOPE | {"55818aeb4bdc2ddc698b456a"}       # and night and thermal ones
 FEATURES = ("ergo", "recoil", "weight", "price", "wide", "high")
-GOALS = {       # how much a point of ergonomics and a percent of recoil count
-    "Balanced": (1, 1.5), "Lowest recoil": (0.02, 1), "Best ergonomics": (1, 0.02)}
-PRICE = 1e-6            # points for a rouble: only decides between parts that are nearly as good
+
+
+@dataclass
+class Goal:
+    """What counts, in points."""
+    ergo: list          # [(up to this much ergonomics, points for each)]: over 100 they do nothing in the game
+    recoil: float       # for a percent of recoil
+    part: float         # what a part must add to be worth buying and mounting it
+    price: float        # for a rouble
+    about: str = ""
+
+    def handling(self, ergo):
+        """Points for this much ergonomics"""
+        total, low = min(ergo, 0) * self.ergo[0][1], 0
+        for high, points in self.ergo:
+            total += max(0, min(ergo, high) - low) * points
+            low = high
+        return total
+
+
+GOALS = {
+    # what players mean by meta: recoil first, ergonomics to about 50, more is only nice to have, and no money for nothing
+    "Meta": Goal([(50, 1.2), (70, 0.4), (100, 0.08)], 1.5, 1, 1.5e-5,
+                 "What most experienced players build: low recoil first, then ergonomics up to about 50.\n"
+                 "Above that they hardly matter, and parts must be worth their price."),
+    "Balanced": Goal([(100, 1)], 1.5, 1, 3e-6, "Recoil and ergonomics count about the same."),
+    "Lowest recoil": Goal([(100, 0.05)], 1, 0.3, 1e-6, "As little recoil as possible, also when the gun gets slow to handle."),
+    "Best ergonomics": Goal([(100, 1)], 0.2, 0.8, 1e-6, "As quick to handle as possible, with little regard for recoil.")}
+AWKWARD = 3             # points off for a sight on the handguard instead of on the receiver
+AUTOMATIC = {"Assault rifle", "Assault carbine", "SMG"}     # nobody plays these with 10 rounds
+AUTO = "auto"           # a sight that suits the kind of gun
 LOCKED, NOWHERE = 1_000_000, 10_000_000         # counted on top of the price when a quest cannot do without such a part
 TRIES = 150             # combinations of parts that exclude each other
 CLOSE = 0.05            # points: a build this near to the best possible is good enough
@@ -106,6 +139,8 @@ class Build:
     size: tuple = (0, 0)
     price: int = 0
     unmet: list = field(default_factory=list)       # limits it misses, as text
+    awkward: int = 0        # sights on the handguard
+    notes: list = field(default_factory=list)       # what could not be had, as text
 
     @property
     def locked(self):
@@ -117,7 +152,8 @@ class Wish:
     """What a build must have."""
     groups: list = field(default_factory=list)      # sets of parts: at least one of each must be on it
     banned: frozenset = frozenset()
-    limits: list = field(default_factory=list)      # [(feature, whether it is the least, value)]
+    optics: frozenset = frozenset()     # at most one of these is on it, and scope mounts are not empty
+    holders: frozenset = frozenset()    # those scope mounts
 
 
 class Arsenal:
@@ -132,7 +168,7 @@ class Arsenal:
         self.people = {t["id"]: trader_text.get(t["name"], t["normalizedName"].title()) for t in _values(traders)}
         self.tops = {self.people[t["id"]]: {l["level"]: l["requiredPlayerLevel"] for l in t["levels"]} for t in _values(traders)}
         self.raw, self.parts, self.guns, self.offers = raw, {}, {}, {}
-        self.walls = {}
+        self.walls, self._holders = {}, None
         self.flea_level = {i: x.get("minLevelForFlea") or 0 for i, x in raw.items()}
         for i, x in raw.items():
             p = x.get("properties") or {}
@@ -226,12 +262,13 @@ class Arsenal:
     def search(self, gun, tree, cost, weights, wish):
         """The best build for these weights. cost: {part: price}. -> (score, [(part, slot, depth)]) or None"""
         full = (1 << len(wish.groups)) - 1
-        marks = {i: sum(1 << n for n, g in enumerate(wish.groups) if i in g) for i in tree}
+        eye = full + 1 if wish.optics else 0        # marks that there is a sight on it
+        marks = {i: sum(1 << n for n, g in enumerate(wish.groups) if i in g) | (eye if i in wish.optics else 0) for i in tree}
         w = weights
-        value = {i: w["ergo"] * p.ergo - w["recoil"] * p.recoil * 100 - w["weight"] * p.weight - w["price"] * cost.get(i, 0)
+        value = {i: w["ergo"] * p.ergo - w["recoil"] * p.recoil * 100 - w["weight"] * p.weight - w["price"] * cost.get(i, 0) - w.get("part", 0) * (cost.get(i, 0) > 0)
                  - w["wide"] * (p.grow[0] + p.grow[1]) - w["high"] * (p.grow[2] + p.grow[3])
                  for i in tree if i != gun.id for p in (self.parts[i],)}
-        count = itertools.count()
+        count, awkward = itertools.count(), weights.get("awkward", 0) if eye else 0
 
         def solve(banned):
             memo, open_ = {}, set()
@@ -242,26 +279,32 @@ class Arsenal:
                     return memo[i]
                 open_.add(i)
                 ways = {marks[i]: (value.get(i, 0), ())}
+                front = awkward and i in self.parts and self.parts[i].kinds & FRONT
                 for sid, name, need, ids in tree[i]:
                     options = {} if need else {0: (0, None)}
                     if sid not in banned:
                         for j in ids:
                             if j not in banned and j not in open_:
                                 for mask, (score, node) in fill(j).items():
+                                    score -= awkward if front and (j in wish.optics or j in wish.holders) else 0
                                     if mask not in options or options[mask][0] < score:
                                         options[mask] = score, (j, sid, name, node)
                     options = {m: o for m, o in options.items() if not any(
-                        k != m and k & m == m and (p[0] > o[0] or p[0] == o[0] and k > m) for k, p in options.items())}
+                        k != m and k & m == m and k & eye == m & eye and (p[0] > o[0] or p[0] == o[0] and k > m) for k, p in options.items())}
                     new = {}
                     for m, (score, node) in ways.items():
                         for k, (more, part) in options.items():
+                            if m & k & eye:
+                                continue
                             if m | k not in new or new[m | k][0] < score + more:
                                 new[m | k] = score + more, (*node, part) if part else node
                     ways = new
                 open_.discard(i)
+                if i in wish.holders:
+                    ways = {m: o for m, o in ways.items() if m & eye}
                 memo[i] = ways
                 return ways
-            return fill(gun.id).get(full)
+            return max((o for m, o in fill(gun.id).items() if m & full == full), key=lambda o: o[0], default=None)
 
         def split(banned, node):
             """Every build is either without this part, or with it and without all that it excludes."""
@@ -316,8 +359,12 @@ class Arsenal:
         left, b = dict(own), Build(gun, base, [], gun.ergo, weight=gun.weight, range=gun.range)
         recoil, grow, extra = 0, [0] * 4, [0] * 4
         b.price = base[1].price if base else 0
+        above = []
         for i, _, slot, depth in found:
             p = self.parts[i]
+            above = above[:depth]
+            b.awkward += bool(above and self.parts[above[-1]].kinds & FRONT and (p.kinds & OPTICS or i in self.holders()))
+            above.append(i)
             piece = Piece(i, slot, depth, None)
             if left.get(i):
                 left[i] -= 1
@@ -358,65 +405,158 @@ class Arsenal:
                 out[i] = LOCKED + o.price if o else NOWHERE
         return out
 
+    # ---- what a real gun looks like
+    def holders(self):
+        """Mounts that are only there to put a sight on"""
+        if self._holders is None:
+            m = {i for i, p in self.parts.items() if MOUNT in p.kinds}
+            direct = {i for i in m if any(s[1].startswith("mod_scope") for s in self.parts[i].slots)}
+            self._holders = frozenset(direct | {i for i in m if len(s := self.parts[i].slots) == 1 and set(s[0][3]) & m
+                                                and set(s[0][3]) & m <= direct})
+        return self._holders
+
+    def sane(self, tree, optics):
+        """Leaves out what the stats like but nobody mounts: a second sight on a sight or beside it, and every sight and
+        scope mount that is not asked for. optics: the sights that may be on it"""
+        out, holders = {}, self.holders()
+        for i, slots in tree.items():
+            p, new = self.parts.get(i), []
+            names = [s[1] for s in slots]
+            for sid, name, need, ids in slots:
+                if name.startswith("mod_scope") and p and not need and (
+                        p.kinds & OPTICS or MOUNT in p.kinds and name != "mod_scope_000" and "mod_scope_000" in names):
+                    ids = []
+                if name.startswith(("mod_tactical", "mod_foregrip")) and not need:      # sideways on a rail
+                    ids = [j for j in ids if not self.parts[j].kinds & OPTICS and j not in holders]
+                ids = [j for j in ids if (j in optics if self.parts[j].kinds & OPTICS else
+                                          j not in holders or optics and "backup" not in self.name(j).lower())]
+                new.append((sid, name, need, ids))
+            out[i] = new
+        return out
+
+    def zoom(self, i):
+        levels = (self.raw[i].get("properties") or {}).get("zoomLevels") or []
+        return max((z for some in levels for z in (some if isinstance(some, list) else [some])), default=1)
+
+    def sights(self, gun, sight):
+        """What to try for a wish, the best first. -> [(sights that count, whether iron sights do too, text if it is second best)]"""
+        dots = frozenset(i for i, p in self.parts.items() if p.kinds & RED_DOT)
+        far = lambda least: frozenset(i for i, p in self.parts.items() if p.kinds & SCOPE and self.zoom(i) >= least)
+        none = frozenset()
+        kind = self.kind(self.raw[gun.id])
+        own = none, False, "No separate sight fits that you can buy, so it only has what is built into the gun."
+        if sight == "red dot":
+            return [(dots, False, "")]
+        if sight == "scope":
+            return [(far(2), False, "")]
+        if sight == "any":
+            return [(dots | far(1), True, ""), own]
+        if sight == AUTO and kind == "Sniper rifle":
+            return [(far(6), False, ""), (far(2), False, "No strong scope fits that you can buy."),
+                    (dots, False, "No scope fits that you can buy."), (none, True, "No scope fits that you can buy."), own]
+        if sight == AUTO and kind == "Marksman rifle":
+            return [(far(3), False, ""), (dots, False, "No scope fits that you can buy."),
+                    (none, True, "No scope fits that you can buy."), own]
+        if sight == AUTO and kind not in ("Handgun", "Shotgun", "Revolver Pistol", "Revolver Shotgun", "Grenade launcher", "Revolver Launcher"):
+            return [(dots, False, ""), (none, True, "No red dot fits that you can buy."), own]
+        return [(none, True, ""), own]
+
+    def magazines(self, gun, rounds):
+        """-> [(magazines that count, text if it is second best)]. Without a wish at least as many rounds as standard"""
+        mags = {i: p.capacity for i, p in self.parts.items() if MAGAZINE in p.kinds}
+        if rounds:
+            return [({i for i, n in mags.items() if n >= rounds}, "")]
+        if not any("magazine" in s[1] for s in gun.slots):
+            return [(None, "")]
+        fits = {i for s in gun.slots if "magazine" in s[1] for i in s[3] if i in mags}
+        normal = max((mags[i] for i in self.contents(gun.preset, gun) if i in mags), default=0)
+        sizes = [min(30, max((mags[i] for i in fits), default=0))] if self.kind(self.raw[gun.id]) in AUTOMATIC else []
+        sizes = sorted({max(n, normal) for n in sizes} | {normal}, reverse=True)
+        return [({i for i, n in mags.items() if n >= size}, "") for size in sizes] + [
+            (set(mags), "You cannot buy a magazine of the normal size for it.")]
+
     def usable(self, gun, own, shop, stretch):
         return self.parts if stretch else {i for i in self.parts if i in own or self.cheapest(i, shop)}
 
-    def best(self, gun, shop, goal="Balanced", budget=0, sight="", silenced=False, rounds=0):
-        """The best build with what you can buy. sight: "", "red dot", "scope" or "any". rounds: least in the magazine.
-        -> Build, or None when it cannot be done"""
-        groups = []
-        kinds = {"red dot": RED_DOT, "scope": SCOPE, "any": RED_DOT | SCOPE | {IRON}}.get(sight)
-        if kinds:
-            groups.append({i for i, p in self.parts.items() if p.kinds & kinds})
-            if not any(i in groups[0] for i in self.tree(gun, self.parts)):
-                groups = []             # nothing to mount one on: it has sights of its own
-        if silenced:
-            groups.append({i for i, p in self.parts.items() if SILENCER in p.kinds})
-        if rounds:
-            groups.append({i for i, p in self.parts.items() if p.capacity >= rounds and MAGAZINE in p.kinds})
-        elif any("magazine" in s[1] for s in gun.slots):
-            groups.append({i for i, p in self.parts.items() if MAGAZINE in p.kinds})
-        ergo, recoil = GOALS[goal]
-        # ergonomics over 100 do nothing
-        score = lambda b: ergo * min(b.ergo, 100) - recoil * 100 * (b.vertical + b.horizontal) / max(
-            1, gun.vertical + gun.horizontal) - b.price * PRICE
+    def best(self, gun, shop, goal="Meta", budget=0, sight=AUTO, silenced=False, rounds=0):
+        """The best build with what you can buy. sight: AUTO, "" (iron sights), "red dot", "scope" or "any". rounds: least
+        in the magazine. -> Build, or None when it cannot be done"""
+        goal = GOALS[goal]
+        silencers = [{i for i, p in self.parts.items() if SILENCER in p.kinds}] if silenced else []
+        irons = {i for i, p in self.parts.items() if IRON in p.kinds}
+        all_ = self.tree(gun, self.parts)
+        rear = {i for slots in all_.values() for _, name, _, ids in slots if name.startswith("mod_sight_rear") for i in ids}
+        irons = irons & rear or irons
+        holds = any(self.parts[i].kinds & OPTICS for i in all_ if i in self.parts)
+        for optics, iron, less in self.sights(gun, sight):
+            for mags, few in self.magazines(gun, rounds):
+                groups = silencers + ([mags] if mags is not None else [])
+                eyes = optics | (irons if iron else set())
+                if not any(i in all_ for i in eyes):
+                    if sight in ("red dot", "scope") and holds:
+                        continue            # there are other sights for it, but not this kind
+                else:                       # else it has sights of its own that do not come off
+                    groups = [eyes, *groups]
+                b = self.fitted(gun, shop, goal, budget, groups, optics)
+                if b:
+                    b.notes = [t for t in (less, few) if t]
+                    return b
+        return None
+
+    def fitted(self, gun, shop, goal, budget, groups, optics):
+        """The best build that has one of each group. -> Build or None"""
         out = []
+        score = lambda b: goal.handling(b.ergo) - goal.recoil * 100 * (b.vertical + b.horizontal) / max(
+            1, gun.vertical + gun.horizontal) - b.price * goal.price - goal.part * sum(not p.own for p in b.pieces) \
+            - AWKWARD * b.awkward
+        slopes = sorted({points for _, points in goal.ergo} | {0.0})
+        if len(slopes) > 2:             # a bend: the best may lie between two of them
+            slopes = sorted({*slopes, *((a + b) / 2 for a, b in zip(slopes, slopes[1:]))})
         for base, own in self.bases(gun, shop):
-            tree = self.tree(gun, self.usable(gun, own, shop, False))
+            tree = self.sane(self.tree(gun, self.usable(gun, own, shop, False)), optics)
+            there = {i for slots in tree.values() for *_, ids in slots for i in ids}
+            if not all(g & there for g in groups):
+                continue
             cost = self.costs(tree, own, shop, False)
+            wish = Wish(groups, optics=optics, holders=self.holders() if optics else frozenset())
 
             def tried(ergo, price):
-                w = dict(ergo=ergo, recoil=recoil, weight=0.01, price=price, wide=0, high=0)
-                found = self.search(gun, tree, cost, w, Wish(groups))
+                w = dict(ergo=ergo, recoil=goal.recoil, weight=0.01, price=price, wide=0, high=0, part=goal.part, awkward=AWKWARD)
+                found = self.search(gun, tree, cost, w, wish)
                 return self.finish(gun, base, own, found[1], shop) if found else None
 
             def attempt(price, quick=False):
-                b = tried(ergo, price)
-                low, high = 0, ergo
+                value = lambda b: score(b) - b.price * (price - goal.price)
+                if len(slopes) > 2:
+                    some = [b for e in (slopes[1::2] if quick else slopes) if (b := tried(e, price))]
+                    return max(some, key=value, default=None)
+                high = slopes[-1]
+                b, low = tried(high, price), 0
                 for _ in range(8 if b and b.ergo > 100 and not quick else 0):     # trade what is over 100 for less recoil
                     c = tried((low + high) / 2, price)
-                    b = max(b, c or b, key=lambda b: score(b) - b.price * (price - PRICE))
+                    b = max(b, c or b, key=value)
                     low, high = (low, (low + high) / 2) if c and c.ergo > 100 else ((low + high) / 2, high)
                 return b
-            b = attempt(PRICE)
+            b = attempt(goal.price)
             if b and budget and b.price > budget:       # make money count more, until it fits
-                low, high, b = PRICE, None, None
+                low, high, b = goal.price, None, None
                 for _ in range(14):
                     p = low * 8 if high is None else (low * high) ** 0.5
                     if p > 10 or b and b.price > budget * 0.97:
                         break
                     c = attempt(p, quick=True)
-                    if c.price <= budget:
+                    if c and c.price <= budget:
                         b, high = c, p
                     else:
                         low = p
             if b:
-                out.append(self.polish(b, tree, own, shop, score, groups, budget))
+                out.append(self.polish(b, tree, own, shop, score, groups, budget, optics))
         return max(out, key=score, default=None)
 
-    def polish(self, b, tree, own, shop, score, groups, budget):
-        """Tries other parts one by one: the search cannot see that ergonomics stop at 100, nor use up a budget."""
-        value, better = score(b), b.ergo > 100 or budget
+    def polish(self, b, tree, own, shop, score, groups, budget, optics):
+        """Tries other parts one by one: the search cannot see where ergonomics stop to matter, nor use up a budget."""
+        alone = self.holders() | optics
+        value, better = score(b), True
         while better:
             better = None
             now = [p.part for p in b.pieces]
@@ -434,6 +574,7 @@ class Arsenal:
                         continue
                     for i in ids:
                         if i == p.part or any(need for _, _, need, _ in tree[i]) or i in b.gun.against \
+                                or i in alone and p.part not in optics or p.part in optics and i not in optics \
                                 or not all(i in g for g in open_) or self.excluded(i) & (rest | {sid}):
                             continue
                         c = self.finish(b.gun, b.base, own, [(i if k == n else q.part, "", q.slot, q.depth)
@@ -463,11 +604,15 @@ class Arsenal:
         if how.startswith(">") and gun.range < far:
             groups.append({i for i, p in self.parts.items() if p.range >= far})
         groups = [g for n, g in enumerate(groups) if not any(o < g or o == g and m < n for m, o in enumerate(groups))]
-        wish = Wish(groups, frozenset(banned))
+        every = frozenset(i for i, p in self.parts.items() if p.kinds & OPTICS)
+        real, any_ = Wish(groups, frozenset(banned), every, self.holders()), Wish(groups, frozenset(banned))
         best = None
-        for stretch in (False, True):
+        # a gun as people build it, else whatever meets the numbers
+        for stretch, wish in ((False, real), (False, any_), (True, real), (True, any_)):
             for base, own in self.bases(gun, shop):
                 tree = self.tree(gun, self.usable(gun, own, shop, stretch))
+                if wish is real:
+                    tree = self.sane(tree, every)
                 if not all(any(i in tree for i in g) for g in groups):
                     continue
                 b = self.within(gun, base, own, tree, self.costs(tree, own, shop, stretch), wish, limits, shop)
