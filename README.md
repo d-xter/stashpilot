@@ -34,6 +34,10 @@ The home screen has two sections. Paste a stash screenshot anywhere and it opens
   “Done for everyone” on a step of the map also marks it for the friends who have that quest.
   Choose a map there and one button opens it in Maps with only the quests you have together.
   Mark who died, and they are left out until their next raid
+- **Gun builder**: click your trader levels once and pick a gun. It finds the build with the best ergonomics,
+  the lowest recoil or a balance of both, with the parts you can buy now, including what your completed quests
+  unlocked. “Quest guns” makes the cheapest gun that meets everything a Gunsmith quest asks for, and marks the
+  parts that you cannot buy yet
 - **Sync quests** (in Maps and Quest Guide): gets started, completed and failed quests from the game's logs,
   leaves out everything from before a reset, and shows the changes before saving them
 

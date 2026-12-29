@@ -24,6 +24,7 @@ from .flips_page import FlipsPage
 from .group_page import Group, GroupPage
 from .guide_page import GuidePage
 from .hideout_page import HideoutPage
+from .guns_page import GunsPage
 from .home_page import SECTIONS, VIEWS, HomePage, section_of
 from ..core.keys import KeyGuide
 from .maps_page import MapsPage
@@ -41,9 +42,11 @@ DEFAULTS = {"mode": "PvP", "threshold": 10000, "level": 79, "skip_wishlist": Tru
             "guide_scavs": 6, "guide_pmcs": 3, "guide_keys": 500_000, "guide_avoid": [],
             "guide_pins": {}, "guide_counts": {}, "guide_have": {},
             "hideout": {}, "hideout_skip": {}, "mark_hideout": True, "mark_quest": True,
+            "trader_levels": {}, "guns_flea": False, "guns_barters": False, "guns_tab": "best", "guns_goal": "Balanced",
+            "guns_sight": "Any sight", "guns_silenced": False, "guns_rounds": 0, "guns_budget": 0,
             "group": None, "group_name": "", "group_shared": True, "group_accept": True,
             "tour_seen": False}
-PAGES = ("home", "maps", "flips", "hideout", "guide", "group")     # views that do not show the screenshot
+PAGES = ("home", "maps", "flips", "hideout", "guide", "group", "guns")     # views that do not show the screenshot
 LABELS = {"trader": "Sell to trader", "noprice": "No flea price", "later": "Keep for flea", "flea": "Flea", "none": "Can't sell", "keep": "Keep",
           "hideout": "Needed for hideout", "quest": "Needed for quest",
           "gun": "Check gun", "key": "Key", "unknown": "Check"}
@@ -299,7 +302,7 @@ class Window(QMainWindow):
         self.planner = GuidePage(self.status.emit, self.cfg, self.save_settings, self.maps.quests,
                                  self.maps.owned, self.level.value)
         self.planner.wanted.connect(self.open_raid)
-        self.maps.quests.changed.connect(lambda: self.cfg["view"] in ("trader", "flea", "keys", "hideout") and self.refresh())  # loaded
+        self.maps.quests.changed.connect(lambda: self.cfg["view"] in ("trader", "flea", "keys", "hideout", "guns") and self.refresh())  # loaded
         self.planner.quests_wanted.connect(lambda: self.go_to_maps(None))
         self.group = Group(self.cfg, self.save_settings, self.maps.quests)
         self.maps.friends, self.maps.give = self.group.with_quest, self.group.give
@@ -314,6 +317,7 @@ class Window(QMainWindow):
         self.group_page.wanted.connect(self.open_group_raid)
         self.hideout = HideoutPage(self.status.emit, self.cfg, self.save_settings, self.maps.quests, self.seen_items)
         self.hideout.changed.connect(lambda: self.cfg["view"] in ("trader", "flea") and self.refresh())
+        self.guns = GunsPage(self.status.emit, self.cfg, self.save_settings, self.maps.quests, self.level.value)
         self.home = HomePage()
         self.home.opened.connect(self.open_section)
         self.home.picked.connect(self.go)
@@ -326,6 +330,7 @@ class Window(QMainWindow):
         self.pages.addWidget(self.home)
         self.pages.addWidget(self.group_page)
         self.pages.addWidget(self.hideout)
+        self.pages.addWidget(self.guns)
         lay.addWidget(self.pages, 1)
         self.setCentralWidget(root)
 
@@ -805,6 +810,10 @@ class Window(QMainWindow):
             self.show_guide()
         elif view == "hideout":
             self.show_hideout()
+        elif view == "guns":
+            self.pages.setCurrentWidget(self.guns)
+            self.maps.quests.load(MODES[self.mode.currentText()])
+            self.guns.load(MODES[self.mode.currentText()])
         elif view == "group":
             self.pages.setCurrentWidget(self.group_page)
             self.group_page.load(MODES[self.mode.currentText()])
