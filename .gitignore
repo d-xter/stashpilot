@@ -1,0 +1,9 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Yours: settings and quest progress, downloads, own screenshots
+settings.json
+cache/
+local/

@@ -1,0 +1,6 @@
+opencv-python
+numpy
+pillow
+rapidocr-onnxruntime
+rapidfuzz
+PySide6

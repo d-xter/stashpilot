@@ -1,0 +1,46 @@
+# Tarkov Trader Marker
+
+A Windows desktop helper for Escape from Tarkov. It works from screenshots you paste and from public
+data only: it does not read, change or connect to the game.
+
+## What it does
+
+- **Sell to traders / Sell on flea**: paste a stash screenshot and see what to sell where
+- **Ammo** and **Keys**: which rounds to keep, and what each key opens
+- **Maps**: tick your quests, get a route with things to bring, and follow a raid step by step
+- **Flea deals** (+ menu): items that cost less on the flea than a trader pays
+- **Quest Guide** (+ menu): plans your next raids, ranks your quests and lists the items and keys to get
+
+PvP, PvE and Seasonal each have their own prices and quest progress.
+
+## Start
+
+Install Python 3.13, then double-click `Start Tarkov Trader Marker.bat`. The first start installs what is
+needed into `.venv`. By hand:
+
+```
+py -3 -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+.venv\Scripts\python -m tarkovsell
+```
+
+A screenshot can also be scanned without the window:
+`.venv\Scripts\python -m tarkovsell.core.scan shot.png --mode PvE`
+
+## Layout
+
+```
+tarkovsell/
+  core/     prices, screenshot scanning, keys, quests, routes and the raid planner
+  ui/       the window (window.py) and its pages
+  assets/   pictures the app uses
+  paths.py  where settings and downloads are kept
+```
+
+Not in git: `settings.json` (settings and quest progress), `cache/` (downloads, safe to delete) and
+`local/` (your own screenshots).
+
+## Sources
+
+Prices, quests and maps: [tarkov.dev](https://tarkov.dev). Key info, map pictures and missing quests:
+[Escape from Tarkov Wiki](https://escapefromtarkov.fandom.com). Not affiliated with Battlestate Games.

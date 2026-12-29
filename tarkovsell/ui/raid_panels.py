@@ -1,0 +1,271 @@
+"""Playing a raid: which quests to do this time, the step card on the map, and what was done after it.
+
+Nothing here looks at the game: the clock starts when you press the button.
+"""
+import html
+
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QColor
+from PySide6.QtWidgets import (QCheckBox, QDialog, QFrame, QHBoxLayout, QHeaderView, QLabel, QPushButton,
+                               QScrollArea, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
+
+GOLD, GRAY = QColor(232, 184, 70), QColor(125, 125, 125)
+BUTTON = ("QPushButton {font-weight: bold; padding: 5px 14px; background: #333; color: #ddd; border: 1px solid #555;"
+          " border-radius: 5px} QPushButton:hover {background: #444} QPushButton:disabled {color: #666}")
+
+
+def tree(*headers):
+    t = QTreeWidget()
+    t.setHeaderLabels(headers)
+    t.setIndentation(16)
+    t.header().setStretchLastSection(False)
+    t.header().setSectionResizeMode(0, QHeaderView.Stretch)
+    return t
+
+
+class RaidList(QWidget):
+    """Your quests for the opened map; untick the ones you are not doing this raid."""
+    changed = Signal(list)              # ids that are switched off
+    wanted = Signal(str)                # quest to show on the map
+
+    def __init__(self):
+        super().__init__()
+        self.title = QLabel(wordWrap=True)
+        self.tree = tree("Quest", "Trader")
+        self.tree.setColumnWidth(1, 95)
+        self.tree.setToolTip("Double-click a quest to see it on the map")
+        box = QVBoxLayout(self)
+        box.setContentsMargins(0, 0, 0, 0)
+        box.addWidget(self.title)
+        box.addWidget(self.tree, 1)
+        self.place, self.folded = None, {}
+        self.tree.itemChanged.connect(self.ticked)
+        self.tree.itemDoubleClicked.connect(lambda i, _: i.data(0, Qt.UserRole) and self.wanted.emit(i.data(0, Qt.UserRole)))
+        self.tree.itemCollapsed.connect(lambda i: self.folded.__setitem__(i.data(0, Qt.UserRole + 1), True))
+        self.tree.itemExpanded.connect(lambda i: self.folded.__setitem__(i.data(0, Qt.UserRole + 1), False))
+        self.tree.setExpandsOnDoubleClick(False)
+
+    def fill(self, place, quests, off):
+        self.place = place
+        at = self.tree.verticalScrollBar().value()
+        self.tree.blockSignals(True)
+        self.tree.clear()
+        for name, part in ((f"On {place}", [q for q in quests if place in q.maps]),
+                           ("On any map", [q for q in quests if place not in q.maps])):
+            if not part:
+                continue
+            group = QTreeWidgetItem(self.tree, [name])
+            group.setData(0, Qt.UserRole + 1, name[:6])
+            group.setFlags(group.flags() | Qt.ItemIsAutoTristate | Qt.ItemIsUserCheckable)
+            font = group.font(0)
+            font.setBold(True)
+            group.setFont(0, font)
+            for q in part:
+                item = QTreeWidgetItem(group, [q.name, q.trader])
+                item.setData(0, Qt.UserRole, q.id)
+                item.setCheckState(0, Qt.Unchecked if q.id in off else Qt.Checked)
+                item.setToolTip(0, "\n".join("• " + g.text for g in q.goals))
+            group.setExpanded(not self.folded.get(name[:6], False))
+        self.color()
+        self.tree.blockSignals(False)
+        self.tree.verticalScrollBar().setValue(at)
+
+    def items(self):
+        for n in range(self.tree.topLevelItemCount()):
+            group = self.tree.topLevelItem(n)
+            yield from (group.child(k) for k in range(group.childCount()))
+
+    def color(self):
+        on = total = 0
+        for i in self.items():
+            total += 1
+            on += i.checkState(0) == Qt.Checked
+            i.setForeground(0, GOLD if i.checkState(0) == Qt.Checked else GRAY)
+        self.title.setText("<span style='font-size: 17px'><b>This raid</b></span><br>" + (
+            f"{on} of your {total} quests switched on. Untick the ones you are not doing now." if total else
+            "You have no quests here yet. Press “Add quests” to tick the ones you have."))
+
+    def ticked(self, item, col):
+        if col or not item.data(0, Qt.UserRole):
+            return                      # a heading: its quests report themselves
+        self.tree.blockSignals(True)
+        self.color()
+        self.tree.blockSignals(False)
+        self.changed.emit([i.data(0, Qt.UserRole) for i in self.items() if i.checkState(0) != Qt.Checked])
+
+
+class StepCard(QFrame):
+    """What to do at one stop, with arrows to the one before and after it."""
+    moved = Signal(int)                 # -1 or 1
+    done = Signal(str, bool)            # goal id, finished
+    closed = Signal()
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setObjectName("card")
+        self.setStyleSheet("#card {background: rgba(18, 20, 22, 240); border: 2px solid #c7a14a; border-radius: 10px}"
+                           "QLabel, QCheckBox {color: #eee; background: transparent; font-size: 14px}"
+                           "QScrollArea, #tasks {background: transparent; border: 0}" + BUTTON)
+        self.back, self.next = QPushButton("◀"), QPushButton("▶")
+        self.title = QLabel(alignment=Qt.AlignCenter)
+        close = QPushButton("✕")
+        self.back.setToolTip("Step before (left arrow key)")
+        self.next.setToolTip("Next step (right arrow key)")
+        top = QHBoxLayout()
+        for w, stretch in ((self.back, 0), (self.title, 1), (self.next, 0), (close, 0)):
+            w.setFocusPolicy(Qt.NoFocus)        # the arrow keys stay with the map
+            top.addWidget(w, stretch)
+        self.area = QScrollArea(widgetResizable=True)
+        self.area.setFocusPolicy(Qt.NoFocus)
+        self.area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        box = QVBoxLayout(self)
+        box.addLayout(top)
+        box.addWidget(self.area)
+        self.back.clicked.connect(lambda: self.moved.emit(-1))
+        self.next.clicked.connect(lambda: self.moved.emit(1))
+        close.clicked.connect(self.closed)
+        self.hide()
+
+    def show_stop(self, n, count, tasks, finished, links):
+        self.title.setText(f"<b style='font-size:16px;color:#e8b846'>Step {n}</b> of {count}")
+        self.back.setEnabled(n > 1)
+        self.next.setEnabled(n < count)
+        inside = QWidget(objectName="tasks")
+        rows = QVBoxLayout(inside)
+        rows.setContentsMargins(4, 0, 4, 0)
+        for quest, text, floor, goal in tasks:
+            e, link = html.escape, links.get(quest, "")
+            name = f"<a href='{e(link)}' style='color:#8fb4d8;text-decoration:none'>{e(quest)}</a>" if link else e(quest)
+            label = QLabel(f"<b>{name}</b>{f' &nbsp;[{e(floor)}]' if floor else ''}<br>{e(text)}",
+                           wordWrap=True, openExternalLinks=True)
+            tick = QCheckBox("Done", checked=goal in finished)
+            tick.setFocusPolicy(Qt.NoFocus)
+            tick.toggled.connect(lambda on, goal=goal: self.done.emit(goal, on))
+            row = QHBoxLayout()
+            row.addWidget(label, 1)
+            row.addWidget(tick, 0, Qt.AlignTop)
+            rows.addLayout(row)
+        rows.addStretch()
+        self.area.setWidget(inside)
+        self.inside = inside
+        self.show()
+        self.place()
+
+    def place(self):
+        """Bottom middle of the map, as high as its text needs."""
+        if self.isHidden():
+            return
+        room = self.parentWidget().size()
+        self.setFixedWidth(min(560, room.width() - 30))
+        need = self.inside.heightForWidth(self.width() - 40) if self.inside.hasHeightForWidth() \
+            else self.inside.sizeHint().height()
+        self.area.setFixedHeight(max(40, min(need + 6, room.height() // 3)))
+        self.adjustSize()
+        self.move((room.width() - self.width()) // 2, room.height() - self.height() - 14)
+        self.raise_()
+
+
+class LeaveDialog(QDialog):
+    """After a raid: tick what is finished, and see which quests that opens."""
+
+    def __init__(self, parent, place, clock, raid_quests, others, finished, unlocks):
+        """finished: ids of done steps. unlocks: completed ids -> ([(quest, sure, note)], [failed quests])"""
+        super().__init__(parent)
+        self.setWindowTitle("Leave raid")
+        self.resize(640, 760)
+        self.unlocks, self.choice = unlocks, {}      # choice: what you ticked yourself in the lower list
+        box = QVBoxLayout(self)
+        box.addWidget(QLabel(f"<span style='font-size:18px'><b>{html.escape(place)}</b></span> &nbsp;{clock}<br>"
+                             "Tick the quests you completed. Not finished yet? Open one and tick only the steps you did."
+                             , wordWrap=True))
+        self.list = tree("Completed quests", "Trader")
+        self.list.setColumnWidth(1, 100)
+        self.steps = {}
+        self.list.blockSignals(True)
+        for name, quests in ((f"This raid", raid_quests), ("My other quests", others)):
+            if not quests:
+                continue
+            group = QTreeWidgetItem(self.list, [name])
+            for q in quests:
+                item = QTreeWidgetItem(group, [q.name, q.trader])
+                item.setData(0, Qt.UserRole, q)
+                must = [g for g in q.goals if not g.raw.get("optional")]
+                item.setCheckState(0, Qt.Checked if must and all(g.id in finished for g in must) else Qt.Unchecked)
+                for g in q.goals:
+                    line = QTreeWidgetItem(item, [g.text])
+                    line.setData(0, Qt.UserRole + 1, g.id)
+                    line.setCheckState(0, Qt.Checked if g.id in finished else Qt.Unchecked)
+                    line.setToolTip(0, g.text)
+                    line.setForeground(0, QColor(175, 175, 170))
+            group.setExpanded(quests is raid_quests)
+        self.list.blockSignals(False)
+        box.addWidget(self.list, 3)
+        self.info = QLabel(wordWrap=True)
+        box.addWidget(self.info)
+        self.new = tree("New quests to add to your list", "Trader", "Note")
+        self.new.header().setSectionResizeMode(0, QHeaderView.Interactive)
+        self.new.header().setStretchLastSection(True)
+        self.new.setColumnWidth(0, 290)
+        self.new.setColumnWidth(1, 90)
+        self.new.setRootIsDecorated(False)
+        box.addWidget(self.new, 2)
+        row = QHBoxLayout()
+        cancel, ok = QPushButton("Back to raid"), QPushButton("Save and leave raid")
+        for b in (cancel, ok):
+            b.setStyleSheet(BUTTON)
+        ok.setDefault(True)
+        row.addWidget(cancel)
+        row.addStretch()
+        row.addWidget(ok)
+        box.addLayout(row)
+        cancel.clicked.connect(self.reject)
+        ok.clicked.connect(self.accept)
+        self.list.itemChanged.connect(self.ticked)
+        self.new.itemChanged.connect(lambda i: self.choice.__setitem__(
+            i.data(0, Qt.UserRole).id, i.checkState(0) == Qt.Checked))
+        self.update_new()
+
+    def quest_items(self):
+        for n in range(self.list.topLevelItemCount()):
+            group = self.list.topLevelItem(n)
+            yield from (group.child(k) for k in range(group.childCount()))
+
+    def ticked(self, item, _):
+        if item.data(0, Qt.UserRole + 1):           # a step: all of them together make the quest
+            quest = item.parent()
+            must = [quest.child(n) for n, g in enumerate(quest.data(0, Qt.UserRole).goals) if not g.raw.get("optional")]
+            self.list.blockSignals(True)
+            quest.setCheckState(0, Qt.Checked if must and all(i.checkState(0) == Qt.Checked for i in must)
+                                else Qt.Unchecked)
+            self.list.blockSignals(False)
+        self.update_new()
+
+    def update_new(self):
+        found, failed = self.unlocks(self.completed())
+        self.new.blockSignals(True)
+        self.new.clear()
+        for q, sure, note in found:
+            item = QTreeWidgetItem(self.new, [q.name, q.trader, note])
+            item.setData(0, Qt.UserRole, q)
+            item.setCheckState(0, Qt.Checked if self.choice.get(q.id, sure) else Qt.Unchecked)
+            item.setToolTip(0, ", ".join(q.maps) or "Any map")
+            item.setToolTip(2, note)
+        self.new.blockSignals(False)
+        n = len(self.completed())
+        self.failed = [q.id for q in failed]
+        self.info.setText(f"<b>{n} quest{'s' * (n != 1)} completed.</b> " + (
+            "These open up now. Untick any you do not have in the game." if found else
+            "No new quests that the app knows of." if n else "") + (
+            "<br>Failed by this, taken off your list: " + html.escape(", ".join(q.name for q in failed)) if failed else ""))
+
+    def completed(self):
+        return [i.data(0, Qt.UserRole).id for i in self.quest_items() if i.checkState(0) == Qt.Checked]
+
+    def step_states(self):
+        """-> {goal id: finished}"""
+        return {i.child(k).data(0, Qt.UserRole + 1): i.child(k).checkState(0) == Qt.Checked
+                for i in self.quest_items() for k in range(i.childCount())}
+
+    def added(self):
+        return [self.new.topLevelItem(n).data(0, Qt.UserRole).id for n in range(self.new.topLevelItemCount())
+                if self.new.topLevelItem(n).checkState(0) == Qt.Checked]

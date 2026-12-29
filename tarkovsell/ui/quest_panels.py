@@ -1,0 +1,289 @@
+"""The panels beside the maps: which quests you have, and the plan for the opened map."""
+import html
+import threading
+
+from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtGui import QBrush, QColor, QDesktopServices
+from PySide6.QtWidgets import (QCheckBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QTextBrowser,
+                               QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
+
+from ..core.planner import QuestBook
+from ..core.wikiquests import norm
+
+GRAY = QColor(125, 125, 125)
+
+
+class QuestPanel(QWidget):
+    """Tick the quests you have; tick a step inside one when it is finished."""
+    got = Signal(str, object, str)      # mode, QuestBook, error
+    changed = Signal()                  # other quests or steps ticked, or loaded
+
+    def __init__(self, cfg, save):
+        super().__init__()
+        self.cfg, self.save = cfg, save
+        self.mode, self.book, self.place = None, None, None
+        self.opened, self.words = set(), {}     # quests folded open | quest id -> text to search in
+        self.title = QLabel(wordWrap=True)
+        self.search = QLineEdit(placeholderText="Search quest, trader or objective",
+                                clearButtonEnabled=True)
+        self.mine = QCheckBox("Only mine", checked=cfg["quests_only_mine"])
+        self.mine.setToolTip("Show only the quests you ticked")
+        self.tree = QTreeWidget()
+        self.tree.setHeaderLabels(["Quest", "Trader", "Level"])
+        self.tree.setWordWrap(True)
+        self.tree.setIndentation(16)
+        head = self.tree.header()
+        head.setStretchLastSection(False)
+        head.setSectionResizeMode(0, QHeaderView.Stretch)
+        self.tree.setColumnWidth(1, 95)
+        self.tree.setColumnWidth(2, 48)
+        box = QVBoxLayout(self)
+        box.setContentsMargins(0, 0, 0, 0)
+        box.addWidget(self.title)
+        row = QHBoxLayout()
+        row.addWidget(self.search, 1)
+        row.addWidget(self.mine)
+        box.addLayout(row)
+        box.addWidget(self.tree, 1)
+        box.addWidget(QLabel("Tick the quests you have. Open one with the arrow to tick\n"
+                             "off steps you already finished."))
+        self.later = QTimer(self, singleShot=True, interval=120)    # not for every letter
+        self.later.timeout.connect(self.fill)
+        self.search.textChanged.connect(lambda: self.later.start())
+        self.tree.itemExpanded.connect(self.expanded)
+        self.tree.itemCollapsed.connect(lambda item: self.opened.discard(item.data(0, Qt.UserRole)[1]))
+        self.mine.toggled.connect(self.mine_toggled)
+        self.tree.itemChanged.connect(self.ticked)
+        self.got.connect(self.on_got)
+
+    # ---- data
+    def load(self, mode):
+        if self.mode == mode:
+            return
+        self.mode, self.book = mode, None
+        self.fill()
+        self.title.setText("<b>Loading quests…</b>")
+
+        def work():
+            try:
+                self.got.emit(mode, QuestBook(mode), "")
+            except Exception as e:
+                self.got.emit(mode, None, str(e) or repr(e))
+        threading.Thread(target=work, daemon=True).start()
+
+    def on_got(self, mode, book, error):
+        if mode != self.mode:           # switched meanwhile
+            return
+        if book is None:
+            self.mode = None            # try again next time
+            self.title.setText("<b>Could not load quests</b><br>" + html.escape(error))
+            return
+        self.book = book
+        self.words = {q.id: " ".join([q.name, q.trader, *q.maps, *(g.text for g in q.goals)]).lower()
+                      for q in book.quests}
+        self.adopt()
+        self.fill()
+        self.changed.emit()
+
+    def adopt(self):
+        """Quests ticked while only the wiki had them stay ticked once tarkov.dev has them too."""
+        ids = {q.id for q in self.book.quests}
+        for mine in (self.saved("quests_active"), self.saved("quests_done")):
+            for old in [i for i in mine if i.startswith("wiki:") and i not in ids]:
+                new = [q.id for q in self.book.quests if norm(q.name) == norm(old[5:])]
+                if new:
+                    mine.remove(old)
+                    mine += [i for i in new if i not in mine]
+
+    def saved(self, what):
+        """PvP, PvE and Seasonal each have their own progress."""
+        return self.cfg[what].setdefault(self.mode, []) if self.mode else []
+
+    def active(self):
+        return set(self.saved("quests_active"))
+
+    def store(self, completed, added, failed, steps=None):
+        """Quests that are over leave your list, new ones join it. steps: {goal id: finished}"""
+        steps = steps or {}
+        active, done, saved = (self.saved(k) for k in ("quests_active", "quests_done", "quests_steps"))
+        gone = {*completed, *failed}
+        over = {g.id for q in self.book.quests if q.id in gone for g in q.goals}
+        saved[:] = [i for i in saved if i not in over and steps.get(i, True)] \
+            + [i for i, on in steps.items() if on and i not in saved and i not in over]
+        active[:] = [i for i in active if i not in gone] + [i for i in added if i not in active]
+        done += [i for i in completed if i not in done]
+        for off in self.cfg["quests_off"].get(self.mode, {}).values():
+            off[:] = [i for i in off if i not in gone]
+
+    # ---- list
+    def show_place(self, place):
+        self.place = place
+        self.fill()
+
+    def here(self):
+        """Quests of the opened map. The ones for any map are there once you have them."""
+        if not self.book:
+            return []
+        mine = self.active()
+        return [q for q in self.book.quests if self.place is None or self.place in q.maps
+                or not q.maps and q.id in mine]
+
+    def fill(self):
+        words = self.search.text().lower().split()
+        mine = self.active()
+        self.tree.setUpdatesEnabled(False)
+        self.tree.blockSignals(True)
+        self.tree.clear()
+        items = []
+        for q in self.here():
+            if not all(w in self.words[q.id] for w in words):
+                continue
+            item = QTreeWidgetItem([q.name, q.trader, str(q.level or "")])
+            item.setData(0, Qt.UserRole, ("quests_active", q.id))
+            item.setCheckState(0, Qt.Checked if q.id in mine else Qt.Unchecked)
+            item.setToolTip(0, "Map: " + (", ".join(q.maps) or "any")
+                            + ("\nFrom the wiki: exact places are mostly unknown" if q.wiki else ""))
+            item.setData(0, Qt.UserRole + 1, q)
+            item.setChildIndicatorPolicy(QTreeWidgetItem.ShowIndicator)
+            items.append(item)
+        self.tree.addTopLevelItems(items)
+        for item in items:
+            self.style(item)
+            if item.data(0, Qt.UserRole)[1] in self.opened:
+                self.expanded(item)
+                item.setExpanded(True)
+        self.tree.blockSignals(False)
+        self.tree.setUpdatesEnabled(True)
+        self.count()
+
+    def expanded(self, item):
+        """The steps of a quest are only made when it is folded open: making all is slow."""
+        q = item.data(0, Qt.UserRole + 1)
+        self.opened.add(q.id)
+        if item.childCount():
+            return
+        finished = set(self.saved("quests_steps"))
+        blocked = self.tree.blockSignals(True)
+        for g in q.goals:
+            line = QTreeWidgetItem(item, [g.text])
+            line.setData(0, Qt.UserRole, ("quests_steps", g.id))
+            line.setCheckState(0, Qt.Checked if g.id in finished else Qt.Unchecked)
+            line.setToolTip(0, g.text)
+            line.setFirstColumnSpanned(True)
+            self.style(line)
+        self.tree.blockSignals(blocked)
+
+    def style(self, item):
+        on = item.checkState(0) == Qt.Checked
+        font = item.font(0)
+        if item.parent():               # a step
+            font.setStrikeOut(on)
+            item.setForeground(0, GRAY if on else QColor(175, 175, 170))
+        else:
+            font.setBold(on)
+            past = not on and item.data(0, Qt.UserRole)[1] in self.saved("quests_done")
+            font.setStrikeOut(past)
+            item.setForeground(0, QColor(232, 184, 70) if on else GRAY if past else QBrush())
+            item.setHidden(self.mine.isChecked() and not on)
+        item.setFont(0, font)
+
+    def count(self):
+        if self.book:
+            here, mine = self.here(), self.active()
+            self.title.setText(
+                f"<span style='font-size: 17px'><b>{'Quests on ' + self.place if self.place else 'All quests'}"
+                f"</b></span><br>You have {sum(q.id in mine for q in here)} of {len(here)}"
+                + ("<br>Could not update, using saved quests" if self.book.failed else "")
+                + ("<br>Could not add the quests that only the wiki has" if self.book.wiki_failed else ""))
+
+    def ticked(self, item, col):
+        what, key = item.data(0, Qt.UserRole) or (None, None)
+        if col or not key:
+            return
+        saved = self.saved(what)
+        if item.checkState(0) == Qt.Checked:
+            if key not in saved:
+                saved.append(key)
+            if key in self.saved("quests_done"):
+                self.saved("quests_done").remove(key)
+        elif key in saved:
+            saved.remove(key)
+        self.tree.blockSignals(True)
+        self.style(item)
+        self.tree.blockSignals(False)
+        self.count()
+        self.save()
+        self.changed.emit()
+        if self.search.text():          # ready to type the next quest over the old search
+            QTimer.singleShot(0, self.back_to_search)
+
+    def back_to_search(self):
+        self.search.setFocus()
+        self.search.selectAll()
+
+    def mine_toggled(self, on):
+        self.cfg["quests_only_mine"] = on
+        self.fill()
+        self.save()
+
+
+class PlanPanel(QTextBrowser):
+    """What to bring and where to go, as text."""
+    stop_clicked = Signal(int)
+
+    def __init__(self):
+        super().__init__()
+        self.setOpenLinks(False)
+        self.anchorClicked.connect(self.clicked)
+
+    def clicked(self, url):
+        if url.scheme() == "https":
+            QDesktopServices.openUrl(url)       # the quest's wiki page
+        else:
+            self.stop_clicked.emit(int(url.fragment()))
+
+    def show_plan(self, plan, owned, started, failed="", above="", below="", note=" in your last screenshot"):
+        """owned: ids of items in the last screenshot. above, below: more text around the plan"""
+        if failed:
+            self.setHtml("<b>Could not make a plan</b><br>" + html.escape(failed))
+            return
+        e = html.escape
+        if not above and not (plan.stops or plan.bring or plan.anywhere or plan.hand_in or plan.end):
+            self.setHtml("<h3>Raid plan</h3>Tick the quests you have, and the places to visit, the things "
+                         "to bring and a route appear here.")
+            return
+        small = "<span style='color:#999'>{}</span>".format
+
+        def quest(name):
+            link = plan.links.get(name, "")
+            return f"<a style='color:#8fb4d8;text-decoration:none' href='{e(link)}'>{e(name)}</a>" \
+                if link.startswith("https://") else small(e(name))
+        out = []
+        if plan.bring:
+            out.append("<h3>Bring</h3>")
+            for text, ids, quests in plan.bring:
+                have = bool(owned & set(ids))
+                out.append(f"<p style='margin:3px 0'>{'<b style=color:#5fc86e>✓</b>' if have else '•'} "
+                           f"<b>{e(text)}</b>{small(note) if have else ''}"
+                           f"<br>{small('for ')}{', '.join(map(quest, quests))}</p>")
+        if plan.stops:
+            out.append("<h3>Route</h3>")
+            if started:
+                out.append("<p style='margin:3px 0'>From your spawn</p>")
+            for n, s in enumerate(plan.stops, 1):
+                lines = "<br>".join(f"{e(text)}{f' <b>[{e(floor)}]</b>' if floor else ''} {quest(q)}"
+                                    for q, text, floor, _ in s.tasks)
+                out.append(f"<table cellspacing=0 cellpadding=3><tr><td valign=top><a href='#{n}' style='"
+                           f"color:#e8b846;text-decoration:none;font-weight:bold;font-size:15px'>{n}</a></td>"
+                           f"<td>{lines}</td></tr></table>")
+        if plan.end:
+            out.append(f"<p style='margin:6px 0'>Exit: <b style='color:#5fc86e'>{e(plan.end[0])}</b></p>")
+        if plan.stops:
+            out.append(f"<p style='margin:3px 0'>{small(f'About {round(plan.length, -1):,.0f} m in straight lines. Walls, water and minefields are not taken into account. Check in the raid that this exit is open for you.')}</p>")
+        for title, rows in (("Anywhere on the map", plan.anywhere), ("Items to hand in", plan.hand_in)):
+            if rows:
+                out.append(f"<h3>{title}</h3>" + "".join(
+                    f"<p style='margin:3px 0'>• {e(text)} {quest(q)}</p>" for q, text in rows))
+        at = self.verticalScrollBar().value()
+        self.setHtml(above + "".join(out) + below)
+        self.verticalScrollBar().setValue(at)
