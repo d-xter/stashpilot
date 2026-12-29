@@ -23,6 +23,7 @@ from . import theme
 from .flips_page import FlipsPage
 from .group_page import Group, GroupPage
 from .guide_page import GuidePage
+from .help import HelpButton, HelpPanel
 from .hideout_page import HideoutPage
 from .guns_page import GunsPage
 from .home_page import SECTIONS, VIEWS, HomePage, section_of
@@ -292,7 +293,8 @@ class Window(QMainWindow):
         outer = QVBoxLayout(root)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
-        outer.addWidget(self.header())
+        self.bar = self.header()
+        outer.addWidget(self.bar)
         self.inside = QWidget()
         lay = QVBoxLayout(self.inside)
         lay.addWidget(self.scan_bar)
@@ -361,7 +363,11 @@ class Window(QMainWindow):
         self.tour, self.before_tour = Tour(self, self.tour_steps()), {}
         self.tour.shown.connect(self.tour_page)
         self.tour.ended.connect(self.tour_ended)
-        self.tutorial.clicked.connect(self.start_tour)
+        self.help = HelpPanel(self.centralWidget(), self.bar)
+        self.help.closed.connect(self.close_help)
+        self.help.tour.connect(self.start_tour)
+        self.how.clicked.connect(lambda on: self.help.explain(self.cfg["view"]) if on else self.close_help())
+        QShortcut(QKeySequence("F1"), self, self.how.click)
         self.arrange()
         self.show_page()
 
@@ -387,13 +393,19 @@ class Window(QMainWindow):
                  "<b>Enter raid</b> when you go in, and mark each step as done on the way.", lambda: [self.pages]),
             Step("group", "Play with friends", "Make a group and send them the code. Up to five of you see which quests you "
                  "have together. It is free and needs no account.", lambda: [tab("group"), self.pages]),
-            Step("home", "That is it", "You can play this tutorial again with this button.", lambda: [self.tutorial])]
+            Step("home", "That is it", "Every page has this button. It explains what the page does and how to use it. "
+                 "Here it can also play this tutorial again.", lambda: [self.how])]
 
     def first_tour(self):
         if not self.cfg["tour_seen"]:
             self.start_tour()
 
+    def close_help(self):
+        self.help.hide()
+        self.how.setChecked(False)
+
     def start_tour(self):
+        self.close_help()
         self.cfg["tour_seen"] = True
         self.before_tour = dict(self.cfg["last"])
         self.tour.steps = self.tour_steps()
@@ -441,11 +453,8 @@ class Window(QMainWindow):
             self.views.addButton(b, n)
             row.addWidget(b)
         row.addStretch()
-        self.tutorial = theme.deck(QPushButton("Tutorial"), "start")
-        self.tutorial.setToolTip("A quick look around the app")
-        self.tutorial.setFont(theme.font(15, QFont.DemiBold))
-        self.tutorial.setCursor(Qt.PointingHandCursor)
-        row.addWidget(self.tutorial)
+        self.how = HelpButton()
+        row.addWidget(self.how)
         row.addSpacing(8)
         self.mode_labels = [QLabel("Mode "), QLabel("   My level ")]
         for label, w in zip(self.mode_labels, (self.mode, self.level)):
@@ -461,10 +470,14 @@ class Window(QMainWindow):
         section = section_of(view)
         self.to_home.setVisible(section is not None)
         self.logo.setVisible(section is None)
-        self.tutorial.setVisible(section is None)
         self.name.setText((SECTIONS[section].name if section else "StashPilot").upper())
-        for b, key in zip(self.views.buttons(), VIEWS):
-            b.setVisible(section_of(key) == section)
+        tabs = list(zip(self.views.buttons(), VIEWS))
+        for b, key in tabs:                 # hidden first: all tabs together would make a small window wider
+            if section_of(key) != section:
+                b.hide()
+        for b, key in tabs:
+            if section_of(key) == section:
+                b.show()
             if key == view:
                 b.setChecked(True)
         self.scan_bar.setVisible(view not in PAGES)
@@ -478,6 +491,8 @@ class Window(QMainWindow):
             self.statusBar().clearMessage()     # it was about the other section
         if section:
             self.cfg["last"][section] = view
+        if view != self.cfg["view"]:
+            self.close_help()               # it was about the other page
         self.cfg["view"] = view
         self.arrange()
         self.refresh()

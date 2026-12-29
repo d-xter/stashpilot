@@ -1,0 +1,199 @@
+"""“How does this work?”: what each page is for and how to use it, in a panel over that page."""
+from PySide6.QtCore import QEvent, QSize, Qt, Signal
+from PySide6.QtGui import QFont, QKeySequence, QShortcut
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QWidget
+
+from .theme import deck, font
+
+SCAN = "In the game, open your stash and press <b>Win+Shift+S</b> to take a screenshot. Then press <b>Ctrl+V</b> here."
+CHECK = "<b>Orange</b> means: look yourself. The item was not read for sure, or its value depends on what is on it."
+RAID = ("Press <b>Enter raid</b> when you go in. In the raid, press O twice and then Print Screen, and give that picture to "
+        "<b>Raid screenshot</b>: the route starts where you stand and ends at an extract you have.")
+# view -> (title, what it is for, how to use it, good to know)
+HELP = {
+    "home": ("StashPilot", "It tells you what your loot is worth, plans your raids and helps you build your hideout and guns.", [
+        "Set your <b>mode</b> and <b>level</b> at the top right. PvP, PvE and Seasonal each keep their own prices and progress.",
+        "Pick a section, or one of the tools listed on it.",
+        "Paste a stash screenshot anywhere with <b>Ctrl+V</b>, and it opens in Stash.",
+        "Get your quests in once: Quests, Quest Guide, <b>Sync quests</b>. Much of the app gets better with them."], [
+        "Every page has this button, with its own explanation.",
+        "Alt+Home brings you back here."]),
+    "trader": ("Sell to traders", "Shows which trader pays the most for each item in your stash.", [
+        SCAN, "Every item gets a frame in the colour of its best trader, with the price. The list on the right adds it all up.",
+        "<b>Flea must earn extra</b>: only when the flea earns this much more after its fee, an item is left for the flea.",
+        "<b>Needed for</b>: items that your hideout or a quest still takes are marked, so you do not sell them."], [
+        CHECK, "Double-click an item in the list to always keep it. Do it again to undo that.",
+        "Prices are for full condition: worn armor, used meds and keys bring less."]),
+    "flea": ("Sell on flea", "Shows which items earn more on the flea market than at a trader, with the fee taken off.", [
+        SCAN, "Green items are worth the trouble. The number with a + is what you earn on top of the best trader.",
+        "Raise <b>Flea must earn extra</b> to only see the bigger wins."], [
+        "Prices are from the last check by tarkov.dev, not live. A ⚠ tells when one is old or there are few offers.",
+        "“Keep for flea” means that your level is too low to sell it there now.", CHECK]),
+    "ammo": ("Ammo", "Shows which rounds are worth keeping and which you can sell.", [
+        SCAN, "Set the least <b>flesh damage</b> and <b>penetration</b> you want. Everything that reaches it is marked to keep.",
+        "<b>and / or</b>: whether ammo must reach both numbers or just one of them.",
+        "<b>Keep best flesh ammo</b> also keeps the round that hurts the most in each calibre."], [
+        "For buckshot, the damage of all pellets is counted together."]),
+    "keys": ("Keys", "Shows what each of your keys opens, and whether it is still of use.", [
+        "Take a screenshot of your keys and press <b>Ctrl+V</b>.",
+        "Each key gets its map and its use: good loot, a quest, or both. The list tells what is behind the lock.",
+        "“Quest done” means that you completed every quest it is for."], [
+        "To know which quests you completed, the app needs them: press <b>Sync quests</b> in the Quest Guide.",
+        "Some keys look exactly the same. Then all that it could be are listed."]),
+    "flips": ("Flea deals", "Lists items that cost less on the flea than a trader pays for them. Buy, sell, keep the difference.", [
+        "Set the least profit you want, and how fresh the price must be.",
+        "Double-click an item to copy its name, and paste that in the flea search.",
+        "Check the offer in the game before you buy."], [
+        "These prices are minutes to hours old. Good deals are often gone, but they tend to come back.",
+        "Keys, armor and meds are left out: a cheap one is usually worn. You can switch them on."]),
+    "hideout": ("Hideout", "Keeps track of everything that your hideout and your quests still need.", [
+        "Click the level that each station has now. What it cannot be built without is set along with it.",
+        "The list shows all items that are still needed: how many, for what, and whether they must be found in raid.",
+        "Scan your stash after that: those items get “Needed for hideout” or “Needed for quest”, as many as you can use."], [
+        "Quests count from the moment you synced them, also the ones that come later.",
+        "Untick a station that you do not want to build.",
+        "A scan cannot see whether an item was found in raid. The note in the list tells when it has to be.",
+        "Quests that take nearly anything, like any food, are in this list but do not mark every item in your stash."]),
+    "maps": ("Maps", "Plans a route past the quests you have on a map, and follows the raid with you.", [
+        "Tick the quests you have, or press <b>Sync quests</b>, and open a map.",
+        "On the right: what to bring, and the steps in the best order. Untick quests that you are not doing now.",
+        "Click your spawn, or an exit where you want to end. Right-click takes that back.", RAID,
+        "Mark each step as done. With <b>Undo</b> or Ctrl+Z you take the last one back."], [
+        "A blue line runs under the ground. The route only changes level at real entrances, and names them.",
+        "<b>On the way</b> adds loot stops, with a detour as big as you allow.",
+        "<b>Go on by transit</b> plans two maps in one raid.",
+        "Walls and minefields are not taken into account, so look where you walk."]),
+    "guide": ("Quest Guide", "Works out which raids and quests bring you the furthest.", [
+        "Press <b>Sync quests</b>. It reads the log files of the game and shows what changed before it saves anything.",
+        "Choose your focus, your pace and how many raids to plan.",
+        "Open a raid from the list to see its route in Maps.",
+        "Below that: the items and keys to get for your quests."], [
+        "It only reads files that the game writes itself. It does not touch the running game."]),
+    "group": ("Group", "Shows which quests you and your friends have together. Up to five players.", [
+        "One of you makes a group and sends the code to the others.",
+        "The list shows who has which quest, how far everyone is and which map suits the group.",
+        "One button opens a map with only the quests that you have together.",
+        "“Done for everyone” on a step marks it for your friends too."], [
+        "Your name, quests, mode and raid map go through the public relay ntfy.sh, encrypted with the code. "
+        "Only give the code to people you play with."]),
+    "guns": ("Gun builder", "Finds the best build of a gun with the parts that you can buy now, and builds the guns that quests ask for.", [
+        "Click the loyalty level you have at each trader. You do that once.",
+        "<b>Best builds</b>: pick a gun, then choose between the lowest recoil, the best ergonomics or a balance of both. Add a sight, a "
+        "suppressor, a magazine size or a budget if you like.",
+        "<b>Quest guns</b>: pick a quest and get the cheapest gun that meets everything it asks for.",
+        "Buy the top line first. Below it stand the parts, each under the part it goes on, with who sells it."], [
+        "Red parts you cannot buy yet. The text tells which trader level or quest is missing.",
+        "Parts that a quest unlocks only count when you completed it, so sync your quests.",
+        "Without a budget it takes the best, not the cheapest. A budget often gives nearly the same gun for much less.",
+        "Ergonomics over 100 do nothing in the game, so it trades them for less recoil."]),
+    "loot": ("Loot routes", "Plans a raid around loot instead of quests.", [
+        "Choose what you want: the most valuable loot, what your hideout and quests need, one kind of container or one item.",
+        "Set how much time the route may take.",
+        "Each map shows what it gives in that time. Yellow is the best one. Open a map for the route.",
+        "Click your spawn to start there.", RAID], [
+        "Tick <b>Do my quests of this map too</b> to do both in one raid.",
+        "What a place is worth is an estimate: it is known what can lie there, not how often it does.",
+        "Some loot is behind a locked door. The route does not know which."]),
+    "docs": ("Battlepass documents", "The quickest round past the places where Battlepass documents lie.", [
+        "Untick the documents you do not need any more.",
+        "Each map shows how many places you pass in your time. Yellow is the quickest map.",
+        "Open a map, click your spawn and follow the steps.", RAID], [
+        "The places are fixed, but there is not a document at every place in every raid.",
+        "The exact places of season 2 are not published yet. The wiki names the same maps for both seasons, so the places of season 1 "
+        "are used until they are. Icebreaker and End of the Line have documents too, but nobody published where.",
+        "In Maps, <b>On the way</b> can add these places to the route of your quests."]),
+}
+
+
+class HelpButton(QPushButton):
+    """Keeps only its question mark when the window is too narrow for the text."""
+
+    def __init__(self):
+        super().__init__("How does this work?", checkable=True)
+        deck(self, "help")
+        self.full = self.text()
+        self.setToolTip("What this page is for and how to use it (F1)")
+        self.setFont(font(15, QFont.DemiBold))
+        self.setCursor(Qt.PointingHandCursor)
+        self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
+
+    def wide(self):
+        return self.fontMetrics().horizontalAdvance(self.full) + self.iconSize().width() + 34
+
+    def sizeHint(self):
+        return QSize(self.wide(), super().sizeHint().height())
+
+    def minimumSizeHint(self):
+        return QSize(self.iconSize().width() + 26, super().minimumSizeHint().height())
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self.setText(self.full if self.width() >= self.wide() - 6 else "")
+
+
+class HelpPanel(QFrame):
+    """Lies over the right side of the page. Stays until you close it, so that you can try things meanwhile."""
+    closed = Signal()
+    tour = Signal()
+
+    def __init__(self, parent, top):
+        """top: the bar that it hangs under"""
+        super().__init__(parent, objectName="help")
+        self.top, self.view = top, ""
+        self.setStyleSheet("#help {background: #1b1c1a; border: 2px solid #f2b91e; border-radius: 8px}"
+                           "#help QLabel {color: #e4e1d4} #help #text {font-size: 14px} #help QScrollArea, #help #inside {background: transparent; border: 0}")
+        self.title = QLabel(objectName="title")
+        self.title.setFont(font(21, QFont.Bold, 1))
+        close = QPushButton("✕")
+        close.setToolTip("Close (Esc)")
+        close.clicked.connect(self.closed)
+        head = QHBoxLayout()
+        head.addWidget(self.title, 1)
+        head.addWidget(close)
+        self.text = QLabel(objectName="text", wordWrap=True, textFormat=Qt.RichText, alignment=Qt.AlignTop)
+        inside = QWidget(objectName="inside")
+        box = QVBoxLayout(inside)
+        box.setContentsMargins(0, 0, 8, 0)
+        box.addWidget(self.text)
+        self.area = QScrollArea(widgetResizable=True)
+        self.area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.area.setWidget(inside)
+        self.play = deck(QPushButton("Play the tutorial"), "start")
+        self.play.clicked.connect(self.tour)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(18, 14, 14, 16)
+        lay.addLayout(head)
+        lay.addWidget(self.area, 1)
+        lay.addWidget(self.play, 0, Qt.AlignLeft)
+        self.setFixedWidth(470)
+        QShortcut(QKeySequence("Esc"), self, self.closed.emit, context=Qt.WidgetWithChildrenShortcut)
+        parent.installEventFilter(self)
+        self.hide()
+
+    def explain(self, view):
+        self.view = view
+        title, about, steps, tips = HELP[view]
+        self.title.setText(title)
+        row = "<tr><td valign=top style='color:#f2b91e; padding-right: 9px'><b>{}</b></td><td style='padding-bottom: 7px'>{}</td></tr>".format
+        self.text.setText(
+            f"<p style='font-size:15px; margin-top:0'>{about}</p><p style='color:#f2b91e'><b>How to use it</b></p><table>"
+            + "".join(row(n, s) for n, s in enumerate(steps, 1)) + "</table><p style='color:#f2b91e'><b>Good to know</b></p><table>"
+            + "".join(row("•", t) for t in tips) + "</table>")
+        self.play.setVisible(view == "home")
+        self.area.verticalScrollBar().setValue(0)
+        self.show()
+        self.place()
+        self.raise_()
+        self.setFocus()
+
+    def place(self):
+        room = self.parentWidget().size()
+        y = self.top.height() + 8
+        need = self.text.heightForWidth(self.width() - 58) + 92 + (40 if self.view == "home" else 0)
+        self.setFixedHeight(max(160, min(need, room.height() - y - 14)))
+        self.move(room.width() - self.width() - 14, y)
+
+    def eventFilter(self, _, e):
+        if e.type() == QEvent.Resize and self.isVisible():
+            self.place()
+        return False

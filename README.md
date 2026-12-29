@@ -5,7 +5,8 @@ and, when you press “Sync quests”, the log files that the game writes. It do
 
 ## What it does
 
-A short tutorial plays the first time. The “Tutorial” button on the home screen plays it again.
+A short tutorial plays the first time. “How does this work?” at the top of every page explains that page, and on
+the home screen it can play the tutorial again.
 
 The home screen has three sections. Paste a stash screenshot anywhere and it opens in Stash.
 
