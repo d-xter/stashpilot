@@ -1,7 +1,8 @@
 """Pick a sight for a gun by looking through it, with the pictures of eftcompare.com."""
 import threading
+import time
 
-from PySide6.QtCore import QRect, QSize, Qt, Signal
+from PySide6.QtCore import QPoint, QRect, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QImage, QPainter
 from PySide6.QtWidgets import (QButtonGroup, QDialog, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QPushButton, QTreeWidget,
                                QTreeWidgetItem, QVBoxLayout, QWidget)
@@ -14,11 +15,13 @@ from .theme import icon
 
 
 class View(QWidget):
-    """The picture, as large as fits, or a text."""
+    """The picture, as large as fits, or a text. A click zooms and the wheel goes to the next sight, like on the site."""
+    clicked = Signal()
+    turned = Signal(int)                    # 1: next, -1: the one before
 
     def __init__(self):
         super().__init__()
-        self.image, self.text = None, ""
+        self.image, self.text, self.click, self.wheel = None, "", "", 0
         self.setMinimumSize(480, 270)
 
     def sizeHint(self):
@@ -28,13 +31,43 @@ class View(QWidget):
         self.image, self.text = image, text
         self.update()
 
+    def set_click(self, does):
+        """What a click does, empty when it does nothing"""
+        self.click = does
+        self.setCursor(Qt.PointingHandCursor if does else Qt.ArrowCursor)
+        self.update()
+
+    def mousePressEvent(self, e):
+        if e.button() == Qt.LeftButton and self.click:
+            self.clicked.emit()
+
+    mouseDoubleClickEvent = mousePressEvent         # clicking fast zooms every time
+
+    def wheelEvent(self, e):
+        self.wheel += e.angleDelta().y()
+        while abs(self.wheel) >= 120:               # a touchpad sends many small ones
+            step = 1 if self.wheel > 0 else -1
+            self.wheel -= 120 * step
+            self.turned.emit(-step)
+        e.accept()
+
     def paintEvent(self, _):
         p = QPainter(self)
         p.fillRect(self.rect(), QColor(17, 18, 17))
         if self.image:
             p.setRenderHint(QPainter.SmoothPixmapTransform)
             size = self.image.size().scaled(self.size(), Qt.KeepAspectRatio)
-            p.drawImage(QRect((self.width() - size.width()) // 2, (self.height() - size.height()) // 2, size.width(), size.height()), self.image)
+            at = QRect((self.width() - size.width()) // 2, (self.height() - size.height()) // 2, size.width(), size.height())
+            p.drawImage(at, self.image)
+            hint = self.text or (f"Click: {self.click}\n" if self.click else "") + "Scroll: next sight"
+            box = p.fontMetrics().boundingRect(QRect(0, 0, 400, 100), Qt.AlignLeft, hint).adjusted(0, 0, 20, 14)
+            box.moveBottomLeft(at.bottomLeft() + QPoint(10, -10))
+            p.setRenderHint(QPainter.Antialiasing)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(17, 18, 17, 205))
+            p.drawRoundedRect(box, 6, 6)
+            p.setPen(QColor(236, 234, 220))
+            p.drawText(box.adjusted(10, 7, 0, 0), Qt.AlignLeft, hint)
         else:
             p.setPen(QColor(146, 144, 127))
             p.drawText(self.rect().adjusted(30, 0, -30, 0), Qt.AlignCenter | Qt.TextWordWrap, self.text)
@@ -92,6 +125,8 @@ class SightDialog(QDialog):
         self.search.textChanged.connect(self.filter)
         self.places.buttonClicked.connect(lambda b: self.choose(place=b.text()))
         self.whats.buttonClicked.connect(lambda b: self.choose(what=b.text()))
+        self.view.clicked.connect(self.zoom)
+        self.view.turned.connect(self.turn)
         self.got.connect(self.on_got)
         self.show_sight(self.list.currentItem())
 
@@ -150,6 +185,19 @@ class SightDialog(QDialog):
                           + (f"{where}, {row.text(2)} ₽" if where else "You cannot buy it yet with your traders and settings") + "</span>")
         self.choose()
 
+    def zoom(self):
+        """A click on the picture: in or out, or the next reticle"""
+        self.choose(what=self.whole[(self.whole.index(self.which) + 1) % len(self.whole)])
+
+    def turn(self, step):
+        """The wheel on the picture: the next sight in the list, or the one before"""
+        row = self.list.currentItem()
+        move = self.list.itemBelow if step > 0 else self.list.itemAbove
+        while row := move(row):
+            if row.data(0, Qt.UserRole):
+                self.list.setCurrentItem(row)
+                return
+
     def choose(self, place=None, what=None):
         """Shows the picture. The place and the zoom stay the same from sight to sight, to compare them."""
         self.place, self.what = place or self.place, what or self.what
@@ -160,13 +208,17 @@ class SightDialog(QDialog):
             self.view.show_image(None, "eftcompare.com has no picture of this sight.")
             return
         whats = some[self.at]
-        self.path = whats[self.which]
+        before, self.path = self.path, whats[self.which]
         if self.path in self.kept:
             self.view.show_image(self.kept[self.path])
             return
-        self.view.show_image(None, "Loading the view through it…")
+        # zooming keeps the picture until the other one is there
+        self.view.show_image(self.view.image if before in whats.values() else None, "Loading the view through it…")
 
         def work(path=self.path):
+            time.sleep(.15)
+            if path != self.path:           # scrolled on: do not ask the site for it
+                return
             try:
                 image = QImage.fromData(eftcompare.picture(path))
                 image = None if image.isNull() else image.scaledToWidth(1920, Qt.SmoothTransformation)
@@ -186,7 +238,10 @@ class SightDialog(QDialog):
                 w.deleteLater()
         self.at = self.place if self.place in some else "80 m" if "80 m" in some else next(iter(some), "")
         whats = some.get(self.at, {})
+        self.whole = list(whats)
         self.which = self.what if self.what in whats else next(iter(whats), "")
+        self.view.set_click("" if len(whats) < 2 else "next reticle" if self.which.startswith("Reticle")
+                            else "zoom in" if self.which == "Zoomed out" else "zoom out")
         for group, texts, on in ((self.places, some, self.at), (self.whats, whats, self.which)):
             for text in texts:
                 if not text:
