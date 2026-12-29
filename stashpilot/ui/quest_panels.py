@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (QComboBox, QHBoxLayout, QHeaderView, QLabel, QLin
 from ..core.planner import QuestBook
 from ..core.wikiquests import norm
 from .quest_sync import QuestSync
+from .raid_panels import way_text
 from .theme import deck, icon
 
 GRAY = QColor(125, 125, 125)
@@ -335,9 +336,13 @@ class PlanPanel(QTextBrowser):
             for n, s in enumerate(plan.stops, 1):
                 lines = "<br>".join(f"{e(text)}{f' <b>[{e(floor)}]</b>' if floor else ''} {quest(q)}"
                                     for q, text, floor, _ in s.tasks)
+                if n in plan.legs:
+                    out.append(f"<p style='margin:3px 0'>{way_text(plan.legs[n])}</p>")
                 out.append(f"<table cellspacing=0 cellpadding=3><tr><td valign=top><a href='#{n}' style='"
                            f"color:#e8b846;text-decoration:none;font-weight:bold;font-size:15px'>{n}</a></td>"
                            f"<td>{lines}</td></tr></table>")
+        if plan.end and len(plan.stops) + 1 in plan.legs:
+            out.append(f"<p style='margin:3px 0'>{way_text(plan.legs[len(plan.stops) + 1])}</p>")
         if plan.end:
             out.append(f"<p style='margin:6px 0'>Exit: <b style='color:#5fc86e'>{e(plan.end[0])}</b></p>")
         if plan.stops:

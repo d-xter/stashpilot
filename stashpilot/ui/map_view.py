@@ -16,7 +16,6 @@ from ..core import prices
 from .theme import icon
 
 GOLD, GREEN, BLUE = QColor(232, 184, 70), QColor(95, 200, 110), QColor(90, 170, 255)
-BELOW = re.compile(r"under|bunker|garage|tunnel|basement|technical|\(-", re.I)     # floors under the ground floor
 LONG_SIDE = 3200        # pixels of the drawing; enough to zoom in on a building
 
 
@@ -155,10 +154,10 @@ class Marker(QGraphicsItem):
         self.closed = False     # an exit that is not on your list
         self.setPos(at)
         self.setFlag(QGraphicsItem.ItemIgnoresTransformations)
-        self.setZValue({"label": 1, "exit": 3, "spawn": 4, "stop": 5, "start": 6}[kind] + strong)
+        self.setZValue({"label": 1, "exit": 3, "spawn": 4, "stop": 5, "start": 6, "door": 4}[kind] + strong)
         self.setToolTip(tip)
         self.font = QFont("Bahnschrift")
-        self.font.setPixelSize({"stop": 14, "start": 13, "exit": 12, "label": 12, "spawn": 13}[kind])
+        self.font.setPixelSize({"stop": 14, "start": 13, "exit": 12, "label": 12, "spawn": 13, "door": 12}[kind])
         self.font.setBold(kind != "label")
         m = QFontMetricsF(self.font)
         self.wide = m.horizontalAdvance(text)
@@ -194,7 +193,7 @@ class Marker(QGraphicsItem):
                 p.drawEllipse(QPointF(0, 0), 13, 13)
             p.drawText(QRectF(-14, -14, 28, 28), Qt.AlignCenter, "✓" if self.done else self.text)
         else:
-            color = BLUE if self.kind == "start" else QColor(120, 125, 120) if self.closed else GREEN
+            color = BLUE if self.kind in ("start", "door") else QColor(120, 125, 120) if self.closed else GREEN
             p.setPen(QPen(Qt.black, 1.5))
             p.setBrush(color)
             if self.kind == "exit":
@@ -257,6 +256,7 @@ class MapView(QGraphicsView):
         if slug == self.slug and self.drawing:
             self.fit()
             return
+        self.looked = None
         self.slug, self.drawing, self.base, self.marks, self.todo = slug, None, None, [], None
         self.scene().clear()
         self.level, self.over = "", None
@@ -308,10 +308,11 @@ class MapView(QGraphicsView):
             b.hide()
             b.deleteLater()
         names = list(self.drawing.floors)
-        above = [n for n in names if not BELOW.search(n)]
+        above = [n for n in names if not planner.BELOW.search(n)]
         for name in above[::-1] + [""] + [n for n in names if n not in above][::-1]:
             b = QPushButton(name or ("Infirmary (0)" if self.slug == "icebreaker" else "Ground floor"))
             b.setCheckable(True)
+            b.setProperty("floor", name)
             b.setChecked(not name)
             b.setFocusPolicy(Qt.NoFocus)        # the arrow keys stay with the map
             b.clicked.connect(lambda _=False, n=name: self.show_floor(n))
@@ -322,6 +323,10 @@ class MapView(QGraphicsView):
 
     def show_floor(self, name):
         """Puts this floor on top of a dark ground floor. "" is the ground floor itself."""
+        for b in self.floor_group.buttons():
+            b.setChecked(b.property("floor") == name)
+        if name == self.level and (self.over or not name):
+            return
         self.level = name
         if self.over:
             self.scene().removeItem(self.over)
@@ -362,25 +367,44 @@ class MapView(QGraphicsView):
             self.scene().removeItem(m)
         self.marks = []
         at = lambda spot: self.drawing.pixel(spot[0], spot[2])
-        line = ([self.drawing.pixel(*start)] if start else []) + [at(s.spot) for s in plan.stops]
-        if plan.end and line:
-            line.append(at(plan.end[1]))
+        spot = plan.stops[chosen - 1].spot if 0 < chosen <= len(plan.stops) else None
+        if spot and spot != self.looked:        # another step: look at its floor
+            floor = plan.stops[chosen - 1].tasks[0][2]
+            self.show_floor(floor if floor in self.drawing.floors else "")
+        self.looked = spot
+        # [(point, whether you are under the ground from there on)]
+        below, line = plan.below, []
+        if start:
+            line.append((self.drawing.pixel(*start), below))
+        for n, to in enumerate([s.spot for s in plan.stops] + ([plan.end[1]] if plan.end and (line or plan.stops) else []), 1):
+            for _, door, down in plan.legs.get(n, ()):
+                below = down
+                line.append((at(door), below))
+            line.append((at(to), below))
         if len(line) > 1 and not spawns:
-            path = QPainterPath(line[0])
-            for p in line[1:]:
-                path.lineTo(p)
-            for color, width, style in ((QColor(0, 0, 0, 170), 6, Qt.SolidLine), (GOLD, 3, Qt.DashLine)):
-                pen = QPen(color, width, style, Qt.RoundCap, Qt.RoundJoin)
-                pen.setCosmetic(True)               # same width at every zoom
-                item = self.scene().addPath(path, pen)
-                item.setZValue(2)
-                self.marks.append(item)
+            paths = {True: QPainterPath(), False: QPainterPath()}
+            for (p, under), (q, _) in zip(line, line[1:]):
+                paths[under].moveTo(p)
+                paths[under].lineTo(q)
+            for under, path in paths.items():
+                for color, width, style in ((QColor(0, 0, 0, 170), 6, Qt.SolidLine),
+                                            (BLUE if under else GOLD, 3, Qt.DashLine)):
+                    pen = QPen(color, width, style, Qt.RoundCap, Qt.RoundJoin)
+                    pen.setCosmetic(True)               # same width at every zoom
+                    item = self.scene().addPath(path, pen)
+                    item.setZValue(2)
+                    self.marks.append(item)
         new = [Marker("exit", name, at(spot), f"Click to go on to {name[11:]} in the same raid"
                       if name.startswith("Transit to ") else "Click to end the route here", bool(plan.end and plan.end[0] == name and not spawns))
                for name, spot in exits]
         new += [Marker("stop", str(n), at(s.spot), "\n".join(f"{q}: {t}" + (f" [{f}]" if f else "")
                                                              for q, t, f, _ in s.tasks), n == chosen)
                 for n, s in enumerate(plan.stops, 1)]
+        doors = {}
+        for name, door, down in (d for leg in plan.legs.values() for d in leg) if not spawns else ():
+            doors.setdefault((name, door), set()).add("↓" if down else "↑")
+        new += [Marker("door", "".join(sorted(ways)) + " " + name[0].upper() + name[1:], at(door),
+                       "The route goes under the ground here (blue line)") for (name, door), ways in doors.items()]
         new += [Marker("spawn", "", at(s), "Did you spawn here? Click it") for s in spawns]
         for m in new:
             if m.kind == "spawn":
@@ -457,7 +481,7 @@ class MapView(QGraphicsView):
             self.start_picked.emit(None)
         elif self.pressed is not None and (e.position() - self.pressed).manhattanLength() < 5:
             at = e.position().toPoint()
-            hit = next((i for i in self.items(at) if isinstance(i, Marker) and i.kind != "label"), None)
+            hit = next((i for i in self.items(at) if isinstance(i, Marker) and i.kind not in ("label", "door")), None)
             if hit is None:
                 self.start_picked.emit(self.drawing.game(self.mapToScene(at)))
             elif hit.kind == "spawn":

@@ -117,6 +117,12 @@ class RaidList(QWidget):
         self.changed.emit([i.data(0, Qt.UserRole) for i in self.items() if i.checkState(0) != Qt.Checked])
 
 
+def way_text(doors):
+    """The ways in and out of a bunker before a step, "" without any"""
+    return "<br>".join(f"<span style='color:#5aaaff'><b>{'↓ Go down' if down else '↑ Go up'}:</b> {html.escape(name)}</span>"
+                       for name, _, down in doors)
+
+
 class StepCard(QFrame):
     """What to do at one stop, with arrows to the one before and after it."""
     moved = Signal(int)                 # -1 or 1
@@ -150,14 +156,18 @@ class StepCard(QFrame):
         close.clicked.connect(self.closed)
         self.hide()
 
-    def show_stop(self, n, count, tasks, finished, links, waiting=lambda goal: [], given=lambda goal: False):
-        """waiting: names of friends who still have to do a step. given: whether you marked it for everyone"""
+    def show_stop(self, n, count, tasks, finished, links, waiting=lambda goal: [], given=lambda goal: False,
+                  doors=()):
+        """waiting: names of friends who still have to do a step. given: whether you marked it for everyone
+        doors: ways in and out of a bunker on the way there"""
         self.title.setText(f"<b style='font-size:16px;color:#e8b846'>Step {n}</b> of {count}")
         self.back.setEnabled(n > 1)
         self.next.setEnabled(n < count)
         inside = QWidget(objectName="tasks")
         rows = QVBoxLayout(inside)
         rows.setContentsMargins(4, 0, 4, 0)
+        if doors:
+            rows.addWidget(QLabel(way_text(doors), wordWrap=True))
         for quest, text, floor, goal in tasks:
             e, link = html.escape, links.get(quest, "")
             name = f"<a href='{e(link)}' style='color:#8fb4d8;text-decoration:none'>{e(quest)}</a>" if link else e(quest)

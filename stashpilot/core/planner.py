@@ -2,6 +2,7 @@
 
 Quests, places and exits come from json.tarkov.dev, map coordinates from the tarkov.dev site.
 """
+import itertools
 import json
 import math
 import random
@@ -23,6 +24,78 @@ SAME_STOP = 12          # metres: things this close together are one stop
 SAME_SPOT = 30          # possible places of one item this close together are searched as one
 IN_RAID = ("shoot", "findItem", "extract", "useItem", "visit", "mark", "plantItem",
            "plantQuestItem", "findQuestItem")
+BELOW = re.compile(r"under|bunker|garage|tunnel|basement|technical|\(-", re.I)     # floors under the ground floor
+CROSS = 40              # metres that going under the ground costs where the ways in are not known
+# The only ways in and out under the ground, (x, y, z) at the surface. A route changes level nowhere else.
+# Reserve: surface accesses on re3mr's map of the tunnels; the storage bunker is read off the tarkov.dev picture.
+# Factory, Customs, Shoreline, Streets: the stairs and ladders in the tarkov.dev drawings. Ground Zero: the entrances on
+# re3mr's map. The Lab, Icebreaker: stairs that are at the same place in the pictures of both floors.
+WAYS = {"Reserve": {
+    "command bunker": [
+        ("White Bishop, west stairs", (-60.6, -6, -38.3)), ("White Bishop, east stairs", (-73.6, -6, -35.1)),
+        ("Black Bishop, west stairs", (-128.1, -6, -31.5)), ("Black Bishop, east side", (-172.8, -6, -18.4)),
+        ("White King stairs", (-57.6, -6, 27.7)),
+        ("Black Pawn, north stairs", (-170.0, -6, 38.9)), ("Black Pawn, south stairs", (-162.5, -6, 68.6)),
+        ("White Pawn, west stairs", (-92.8, -6, 88.0)), ("White Pawn, east stairs", (-122.1, -6, 95.3)),
+        ("tunnel at the Dome", (-24, 18, 182))],
+    "storage bunker": [
+        ("ramp at White Knight", (75, -6, -40)), ("stairs near the train station", (121, -6, -88)),
+        ("stairs at the K buildings", (38, -6, -69.5))]},
+    "Factory": {"Tunnels": [(name, (x, 0, z)) for name, x, z in (
+        ("stairs in the Wood Room", -45.1, 42.0), ("stairs next to the Wood Room", -39.8, 40.3),
+        ("stairs at the Servers", -24.8, 26.4), ("stairs west of the Med Tent", -20.6, -13.0),
+        ("stairs at the Blue Containers", -19.9, 34.4), ("stairs at the Platform", -0.4, 38.1),
+        ("stairs behind the Platform", 3.1, 66.6), ("stairs at the Underground Stash", 8.9, -21.9),
+        ("South Stairs", 9.0, 40.0), ("Silos pit, west side", 11.2, 20.5), ("Silos pit, east side", 14.0, 11.9),
+        ("small stairs east of the Heli Crash", 30.7, -27.2), ("wide stairs at the Heli Crash", 31.9, -22.0),
+        ("North Stairs", 35.3, 40.0), ("stairs at the East Halls", 38.2, -33.5),
+        ("stairs at the Pumping Station", 38.3, -9.9), ("stairs south of the Boilers", 47.3, 12.3),
+        ("stairs at the Forklifts", 66.6, -33.3), ("stairs north of the Boilers", 69.9, 11.8))]},
+    "Customs": {
+        "zb-1011": [("ZB-1011 bunker entrance", (633.4, 1, -133.6))],
+        "zb-1012": [("ZB-1012 bunker entrance", (470.6, 1, -118.3))],
+        "zb-013": [("ZB-013 stairs, north side", (197.1, 1, -140.0)), ("ZB-013 stairs, west side", (212.9, 1, -149.8))],
+        "old gas": [("stairs at the Old Gas Station", (312.8, 1, -181.8))],
+        "switch basement": [("basement stairs, north side", (335.5, 1, -82.7)),
+                            ("basement stairs, south side", (342.5, 1, -46.3))]},
+    "Shoreline": {
+        "admin": [("Admin, east outside stairs", (-266.3, -4, -155.9)), ("Admin, east stairs", (-259.7, -4, -144.2)),
+                  ("Admin, main stairs (east)", (-254.1, -4, -137.1)), ("Admin, main stairs (west)", (-250.2, -4, -137.1)),
+                  ("Admin, west stairs", (-244.5, -4, -144.2)), ("Admin, west outside stairs", (-238.0, -4, -155.9))],
+        "west wing": [("West Wing, stairs in the north part", (-207.3, -4, -99.6)),
+                      ("West Wing, east stairs", (-202.6, -4, -84.5)), ("West Wing, west stairs", (-145.6, -4, -87.9))]},
+    "Streets of Tarkov": {
+        "center parking": [("underpass, southeast stairs", (-13.8, 2, 29.8)), ("underpass, northeast stairs", (-11.4, 2, -5.2)),
+                           ("underpass, northwest stairs", (29.3, 2, -16.3)), ("underpass, southwest stairs", (32.0, 2, 26.2))],
+        "concordia": [("Concordia parking, far east stairs", (150.5, 3, 366.5)),
+                      ("Concordia parking, southeast stairs", (200.4, 3, 396.2)),
+                      ("Concordia parking, north stairs", (210.1, 3, 343.0)),
+                      ("Concordia parking, southwest stairs", (259.3, 3, 396.2)),
+                      ("Concordia parking, west stairs", (262.1, 3, 371.4))]},
+    "Ground Zero": {"garage": [
+        ("ramp at Emercom", (98, 24, -60)), ("stairs in Skyside", (115, 24, 14.5)), ("ramp at Mira Ave", (153, 24, 65)),
+        ("stairs in Empire", (45.5, 24, 154)), ("stairs in Fusion", (111, 24, 174))]},
+    "The Lab": {"Technical": [
+        ("stairs by the Vestibules", (-267, 0, -390)), ("stairs at the Gym", (-249, 0, -305)),
+        ("Main Working Area, stairs on the parking side", (-169.5, 0, -357)),
+        ("Main Working Area, stairs on the warehouse side", (-169.5, 0, -329)),
+        ("stairs at the Infirmary", (-110, 0, -417)), ("stairs at the Test Room", (-124, 0, -336))]},
+    "Icebreaker": {"below deck": [
+        ("outside stairs at the stern deckhouse, west", (10.2, 18.2, -54)),
+        ("outside stairs at the stern deckhouse, east", (-9.9, 18.2, -54)),
+        ("stairs in the stern deckhouse", (0.2, 18.2, -58.6)),
+        ("outside stairs amidships, west", (14.7, 18.2, -18.6)), ("outside stairs amidships, east", (-14.4, 18.2, -18.6)),
+        ("stairs behind the engine hall", (0, 18.2, -21)), ("stairs in front of the engine hall", (3.3, 18.2, 7.1)),
+        ("stairs at the compressor room", (-8.1, 18.2, 16)), ("wide stairs at the Laboratory", (1.3, 18.2, 39.5))]},
+}
+# parts of a map that are one whole under the ground: you can walk between them down there. "" is not under the ground
+TOGETHER = {
+    "Reserve": {"command bunkers": "command bunker", "D2": "command bunker", "dome tunnels": "command bunker",
+                "storage bunker": "storage bunker", "bunker hermetic door bunkers": "storage bunker",
+                "E1 bunkers": "", "bunkers": ""},
+    "Ground Zero": {"underpass": "garage"},
+    "Icebreaker": {"Storage/Security (-1)": "below deck", "Fuel Pumps (-2)": "below deck", "Engine Room (-3)": "below deck"},
+}
 SPECIAL_EXIT = re.compile(r"co-op|flare|v-ex|train|descent|transit", re.I)   # need more than walking there
 
 
@@ -84,8 +157,44 @@ class Place:
     spawns: list = field(default_factory=list)      # [(x, y, z)] where a PMC can start, one per spot
     layers: list = field(default_factory=list)      # floors, to tell which one a stop is on
     minutes: int = 0                                # length of a raid
+    areas: dict = field(default_factory=dict)       # what area() found before
 
     def floor(self, spot):
+        return self.level(spot)[0]
+
+    def area(self, spot):
+        """The bunker or floor under the ground that this is in, "" at the surface"""
+        if spot not in self.areas:
+            floor, box = self.level(spot)
+            under = BELOW.search(floor) and spot[1]         # 0: the height is not known
+            self.areas[spot] = TOGETHER.get(self.name, {}).get(box or floor, box or floor) if under else ""
+        return self.areas[spot]
+
+    def way(self, a, b):
+        """-> metres from a to b, and the ways in and out you take: [(name, spot, whether you go down)]"""
+        here, there = self.area(a), self.area(b)
+        if here == there:
+            return distance(a, b), []
+        known, extra, options = WAYS.get(self.name, {}), 0, []
+        for area, down in ((here, False), (there, True)):
+            if area:
+                options.append([(name, spot, down) for name, spot in known.get(area, ())])
+                if not options[-1]:
+                    options.pop()
+                    extra += CROSS
+        best = None
+        for doors in itertools.product(*options):
+            line = [a, *(d[1] for d in doors), b]
+            m = sum(distance(p, q) for p, q in zip(line, line[1:]))
+            if best is None or m < best[0]:
+                best = m, list(doors)
+        return best[0] + extra, best[1]
+
+    def metres(self, a, b):
+        return self.way(a, b)[0]
+
+    def level(self, spot):
+        """-> name of the floor, name of the part of it"""
         x, y, z = spot
         outside = any(math.dist((x, z), (at[0], at[2])) < SAME_STOP for _, at in self.exits)
         for layer in self.layers:
@@ -94,11 +203,15 @@ class Place:
                 boxes = e.get("bounds")
                 if outside and not boxes:       # only a height: that is a hill here, not a floor
                     continue
-                if low <= y < high and (not boxes or any(
-                        min(b[0][0], b[1][0]) <= x <= max(b[0][0], b[1][0])
-                        and min(b[0][1], b[1][1]) <= z <= max(b[0][1], b[1][1]) for b in boxes)):
-                    return layer["name"]
-        return ""
+                if not low <= y < high:
+                    continue
+                if not boxes:
+                    return layer["name"], ""
+                for b in boxes:
+                    if min(b[0][0], b[1][0]) <= x <= max(b[0][0], b[1][0]) \
+                            and min(b[0][1], b[1][1]) <= z <= max(b[0][1], b[1][1]):
+                        return layer["name"], b[2] if len(b) > 2 else ""
+        return "", ""
 
 
 @dataclass
@@ -119,6 +232,8 @@ class Plan:
     later: object = None                            # Plan for the map after the transit
     todo: list = field(default_factory=list)        # names of the quests with something to do here
     length: float = 0
+    legs: dict = field(default_factory=dict)        # number of a stop -> ways in and out before it. The exit is one more
+    below: bool = False                             # whether the route begins under the ground
     links: dict = field(default_factory=dict)       # quest name -> wiki page
 
 
@@ -421,7 +536,7 @@ class QuestBook:
                         and here.ids & set(p.raw.get("maps") or []) for p in q.goals)):
                     continue                    # a hint for another goal: no detour for it
                 if places:
-                    groups = _clusters(places)
+                    groups = _clusters(places, here.metres)
                     for n, c in enumerate(groups):
                         found.setdefault(o.get("questItem"), []).append(len(nodes))
                         nodes.append(dict(q=q.name, id=g.id, spots=[c], after=[], text=g.text + (
@@ -452,38 +567,45 @@ class QuestBook:
         exits = [e for e in here.exits if e[0] == end] or forced[:1] \
             or [e for e in easy if mine and have[e[0]]] or easy or known
         if not nodes and (forced or end or start and mine):
-            out.end = min(exits, key=lambda e: distance(start, e[1])) if start else exits[0]
-            out.length = distance(start, out.end[1]) if start else 0
+            out.end = min(exits, key=lambda e: here.metres(start, e[1])) if start else exits[0]
+            out.length = here.metres(start, out.end[1]) if start else 0
         if nodes:
-            route, out.end, out.length = shortest(nodes, start, exits)
+            route, out.end, out.length = shortest(nodes, start, exits, metres=here.metres)
             for n, spot in route:
                 task = nodes[n]["q"], nodes[n]["text"], here.floor(spot), nodes[n]["id"]
                 last = out.stops[-1] if out.stops else None
-                if last and math.hypot(spot[0] - last.spot[0], spot[2] - last.spot[2]) <= SAME_STOP:
+                if last and math.hypot(spot[0] - last.spot[0], spot[2] - last.spot[2]) <= SAME_STOP \
+                        and here.area(spot) == here.area(last.spot):
                     last.tasks.append(task)
                 else:
                     out.stops.append(Stop(spot, [task]))
+        line = [start] + [s.spot for s in out.stops] + [out.end and out.end[1]]
+        for n, (a, b) in enumerate(zip(line, line[1:]), 1):
+            if a and b and (doors := here.way(a, b)[1]):
+                out.legs[n] = doors
+        first = next(filter(None, line), None)
+        out.below = bool(first and here.area(first))
         return out
 
 
-def _clusters(points):
+def _clusters(points, metres):
     """Centres of the groups that points close to each other form."""
     groups = []
     for p in points:
-        near = [g for g in groups if any(distance(p, o) <= SAME_SPOT for o in g)]
+        near = [g for g in groups if any(metres(p, o) <= SAME_SPOT for o in g)]
         groups = [g for g in groups if g not in near] + [[p] + [o for g in near for o in g]]
     # the real point nearest to the middle: the middle itself may be on another floor
-    return [min(g, key=lambda p: sum(distance(p, o) for o in g)) for g in groups]
+    return [min(g, key=lambda p: sum(metres(p, o) for o in g)) for g in groups]
 
 
-def shortest(nodes, start, exits, budget=0.8):
+def shortest(nodes, start, exits, budget=0.8, metres=distance):
     """Order in which to visit all nodes, each at one of its spots, ending at an exit.
     A node comes later than those in its "after" list. -> [(node, spot)], exit, metres"""
     spots = [(n, s) for n, node in enumerate(nodes) for s in node["spots"]]
     own = [[i for i, (m, _) in enumerate(spots) if m == n] for n in range(len(nodes))]
     S, E = len(spots), len(spots) + 1
-    d = [[distance(a, b) for _, b in spots] + [0 if start is None else distance(start, a),
-         min((distance(a, e) for _, e in exits), default=0)] for _, a in spots]
+    d = [[metres(a, b) for _, b in spots] + [0 if start is None else metres(start, a),
+         min((metres(a, e) for _, e in exits), default=0)] for _, a in spots]
     d.append([row[S] for row in d] + [0, 0])
     after = [set(n["after"]) for n in nodes]
     linked = any(after)
@@ -570,5 +692,5 @@ def shortest(nodes, start, exits, budget=0.8):
             if cost(t) < cost(best) - 1e-6:
                 best = t
     route = [spots[i] for i in best[1:-1]]
-    end = min(exits, key=lambda e: distance(route[-1][1], e[1]), default=None)
+    end = min(exits, key=lambda e: metres(route[-1][1], e[1]), default=None)
     return route, end, cost(best)

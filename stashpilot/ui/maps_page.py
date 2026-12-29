@@ -872,7 +872,8 @@ class MapsPage(QWidget):
                                 self.quests.book.places[self.place].spawns if self.asking() else ())
         if self.stop:
             self.card.show_stop(self.stop, len(self.plan.stops), self.plan.stops[self.stop - 1].tasks,
-                                self.finished(), self.plan.links, self.waiting, self.for_all)
+                                self.finished(), self.plan.links, self.waiting, self.for_all,
+                                self.plan.legs.get(self.stop, ()))
         else:
             self.card.hide()
 
