@@ -26,6 +26,7 @@ from .guide_page import GuidePage
 from .home_page import SECTIONS, VIEWS, HomePage, section_of
 from ..core.keys import KeyGuide
 from .maps_page import MapsPage
+from .tour import Step, Tour
 from ..core.prices import MODES, TTL, Market, age, downloaded
 
 SETTINGS = ROOT / "settings.json"
@@ -38,7 +39,8 @@ DEFAULTS = {"mode": "PvP", "threshold": 10000, "level": 79, "skip_wishlist": Tru
             "guide_focus": "Balanced", "guide_goal": {}, "guide_raids": 5, "guide_most": 8, "guide_pace": "Normal",
             "guide_scavs": 6, "guide_pmcs": 3, "guide_keys": 500_000, "guide_avoid": [],
             "guide_pins": {}, "guide_counts": {}, "guide_have": {},
-            "group": None, "group_name": "", "group_shared": True, "group_accept": True}
+            "group": None, "group_name": "", "group_shared": True, "group_accept": True,
+            "tour_seen": False}
 PAGES = ("home", "maps", "flips", "guide", "group")     # views that do not show the screenshot
 LABELS = {"trader": "Sell to trader", "noprice": "No flea price", "later": "Keep for flea", "flea": "Flea", "none": "Can't sell", "keep": "Keep",
           "gun": "Check gun", "key": "Key", "unknown": "Check"}
@@ -309,7 +311,7 @@ class Window(QMainWindow):
         self.setCentralWidget(root)
 
         QShortcut(QKeySequence.Paste, self, self.paste)
-        QShortcut(QKeySequence("Alt+Home"), self, lambda: self.go("home"))
+        QShortcut(QKeySequence("Alt+Home"), self, lambda: (self.leave_tour(), self.go("home")))
         self.mode.currentTextChanged.connect(self.mode_changed)
         self.threshold.valueChanged.connect(self.refresh)
         self.level.valueChanged.connect(self.refresh)
@@ -327,8 +329,59 @@ class Window(QMainWindow):
         self.guided.connect(self.on_guided)
         self.status.connect(self.statusBar().showMessage)
         self.status.connect(self.view.step.setText)
+        self.tour, self.before_tour = Tour(self, self.tour_steps()), {}
+        self.tour.shown.connect(self.tour_page)
+        self.tour.ended.connect(self.tour_ended)
+        self.tutorial.clicked.connect(self.start_tour)
         self.arrange()
         self.show_page()
+
+    # ---- the tutorial
+    def tour_steps(self):
+        """Quick on purpose: only what you need to get going."""
+        tab = lambda view: self.views.button(list(VIEWS).index(view))
+        return [
+            Step("home", "Welcome to StashPilot", "It tells you what your loot is worth and plans your raids around your "
+                 "quests. Here is a quick look around."),
+            Step("home", "First, your mode and level", "Set these to match your character. You can do it right now. PvP, PvE "
+                 "and Seasonal each have their own prices and quests.",
+                 lambda: [*self.mode_labels, self.mode, self.level], live=True),
+            Step(self.scan_view, "Scan your stash", "In the game, open your stash and press <b>Win+Shift+S</b> to take a "
+                 "screenshot. Then press <b>Ctrl+V</b> here, and every item gets its price.", lambda: [self.pages]),
+            Step(self.scan_view, "One screenshot, many answers", "Switch between these tabs to see what to sell to a trader "
+                 "or on the flea, which ammo to keep and what your keys open. Flea deals works without a screenshot.",
+                 lambda: [b for b in self.views.buttons() if b.isVisible()]),
+            Step("guide", "Get your quests in", "Press <b>Sync quests</b> to read them from the game's log files, so you do "
+                 "not have to tick them one by one. The Quest Guide then plans your best next raids.",
+                 lambda: [self.planner.sync]),
+            Step("maps", "Follow your route", "Pick a map to see a route past your quests and what to bring. Press "
+                 "<b>Enter raid</b> when you go in, and mark each step as done on the way.", lambda: [self.pages]),
+            Step("group", "Play with friends", "Make a group and send them the code. Up to five of you see which quests you "
+                 "have together. It is free and needs no account.", lambda: [tab("group"), self.pages]),
+            Step("home", "That is it", "You can play this tutorial again with this button.", lambda: [self.tutorial])]
+
+    def first_tour(self):
+        if not self.cfg["tour_seen"]:
+            self.start_tour()
+
+    def start_tour(self):
+        self.cfg["tour_seen"] = True
+        self.before_tour = dict(self.cfg["last"])
+        self.tour.steps = self.tour_steps()
+        self.tour.start()
+
+    def tour_page(self, view):
+        if view != self.cfg["view"]:
+            self.go(view)
+        self.cfg["last"] = dict(self.before_tour)       # the sections still open where you were
+        self.save_settings()
+
+    def tour_ended(self):
+        self.go("home")
+
+    def leave_tour(self):
+        """You go on with something else, like a screenshot."""
+        self.tour.stop()
 
     # ---- getting around
     def header(self):
@@ -359,8 +412,15 @@ class Window(QMainWindow):
             self.views.addButton(b, n)
             row.addWidget(b)
         row.addStretch()
-        for label, w in (("Mode ", self.mode), ("   My level ", self.level)):
-            row.addWidget(QLabel(label))
+        self.tutorial = theme.deck(QPushButton("Tutorial"), "start")
+        self.tutorial.setToolTip("A quick look around the app")
+        self.tutorial.setFont(theme.font(15, QFont.DemiBold))
+        self.tutorial.setCursor(Qt.PointingHandCursor)
+        row.addWidget(self.tutorial)
+        row.addSpacing(8)
+        self.mode_labels = [QLabel("Mode "), QLabel("   My level ")]
+        for label, w in zip(self.mode_labels, (self.mode, self.level)):
+            row.addWidget(label)
             row.addWidget(w)
         self.mode.setToolTip("Prices and quest progress are kept apart for each of these")
         top.setFixedHeight(52)
@@ -372,6 +432,7 @@ class Window(QMainWindow):
         section = section_of(view)
         self.to_home.setVisible(section is not None)
         self.logo.setVisible(section is None)
+        self.tutorial.setVisible(section is None)
         self.name.setText((SECTIONS[section].name if section else "StashPilot").upper())
         for b, key in zip(self.views.buttons(), VIEWS):
             b.setVisible(section_of(key) == section)
@@ -436,6 +497,7 @@ class Window(QMainWindow):
             a = np.frombuffer(q.constBits(), np.uint8).reshape(q.height(), q.bytesPerLine())
             a = a[:, :q.width() * 3].reshape(q.height(), q.width(), 3)
             img = cv2.cvtColor(a, cv2.COLOR_RGB2BGR)
+            self.leave_tour()
             if self.for_raid():
                 self.maps.read_shots([img])
             else:
@@ -471,6 +533,7 @@ class Window(QMainWindow):
     def take(self, urls):
         """Files that were dropped or pasted"""
         paths = [u.toLocalFile() for u in urls if u.isLocalFile()]
+        self.leave_tour()
         if paths and self.for_raid():
             self.maps.read_shots(paths)
         elif paths:
@@ -887,4 +950,5 @@ def main():
     theme.apply(app)
     w = Window()
     w.show()
+    QTimer.singleShot(500, w.first_tour)
     sys.exit(app.exec())

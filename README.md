@@ -5,6 +5,8 @@ and, when you press “Sync quests”, the log files that the game writes. It do
 
 ## What it does
 
+A short tutorial plays the first time. The “Tutorial” button on the home screen plays it again.
+
 The home screen has two sections. Paste a stash screenshot anywhere and it opens in Stash.
 
 **Stash**
