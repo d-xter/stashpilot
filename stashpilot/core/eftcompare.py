@@ -1,4 +1,4 @@
-"""How the view through a sight looks: pictures of eftcompare.com, a site that a player made to compare them.
+"""How the view through a sight looks: pictures of eftcompare.com, a site that /user/Drumsmasher17/ on Reddit made to compare them.
 
 Nothing of it is in StashPilot. A picture is only downloaded when somebody looks at that sight.
 """
@@ -7,6 +7,7 @@ import urllib.parse
 from . import prices
 
 SITE = "https://eftcompare.com"
+MAKER = "https://www.reddit.com/user/Drumsmasher17/"
 KEEP = 80                   # pictures kept on disk, the oldest go first
 SCOPE_PLACES = {"25 m": "optics/Interchange_25m", "80 m": "optics/Customs_80m", "375 m": "optics/Lighthouse_375m",
                 "Night vision": "optics/Interchange_NVGs"}

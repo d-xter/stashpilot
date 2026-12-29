@@ -62,7 +62,8 @@ class SightDialog(QDialog):
         self.view = View()
         self.places, self.whats = QButtonGroup(self), QButtonGroup(self)
         self.row = QHBoxLayout()
-        self.credit = QLabel(f"Pictures: <a style='color:#8fb4d8' href='{eftcompare.SITE}'>eftcompare.com</a>, made by a player. "
+        self.credit = QLabel(f"Pictures: <a style='color:#8fb4d8' href='{eftcompare.SITE}'>eftcompare.com</a>, made by "
+                             f"<a style='color:#8fb4d8' href='{eftcompare.MAKER}'>/user/Drumsmasher17/</a> on Reddit. "
                              "They are loaded from there when you look at a sight.", openExternalLinks=True, wordWrap=True)
         self.use = QPushButton("Put it on the gun")
         self.use.setStyleSheet(MAIN)
