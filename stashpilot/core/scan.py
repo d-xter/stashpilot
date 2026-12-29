@@ -1,4 +1,4 @@
-"""Screenshot -> identified items -> marked image.   CLI: python -m tarkovsell.core.scan shot.png"""
+"""Screenshot -> identified items -> marked image.   CLI: python -m stashpilot.core.scan shot.png"""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field

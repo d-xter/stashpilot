@@ -1,4 +1,4 @@
-"""Tarkov Trader Marker: paste a stash screenshot, see what to sell to traders."""
+"""The StashPilot window: stash screenshots, and the pages for maps, deals and quests."""
 import copy
 import html
 import json
@@ -29,6 +29,7 @@ DEFAULTS = {"mode": "PvP", "threshold": 10000, "level": 79, "skip_wishlist": Tru
             "keep": [], "ammo_damage": 0, "ammo_pen": 40, "ammo_both": True, "ammo_flesh": False,
             "quests_open": True, "quests_only_mine": False,
             "quests_active": {}, "quests_steps": {}, "quests_done": {}, "quests_off": {}, "raid": None,
+            "quests_synced": {}, "logs_folder": "",
             "flip_least": 2000, "flip_hours": "6 hours", "flip_earlier": True, "flip_worn": False,
             "guide_focus": "Balanced", "guide_goal": {}, "guide_raids": 5, "guide_most": 8, "guide_pace": "Normal",
             "guide_scavs": 6, "guide_pmcs": 3, "guide_keys": 500_000, "guide_avoid": [],
@@ -195,7 +196,7 @@ class Window(QMainWindow):
 
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Tarkov Trader Marker")
+        self.setWindowTitle("StashPilot")
         self.resize(1500, 950)
         self.setAcceptDrops(True)
         try:

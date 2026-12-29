@@ -1,7 +1,7 @@
-# Tarkov Trader Marker
+# StashPilot
 
-A Windows desktop helper for Escape from Tarkov. It works from screenshots you paste and from public
-data only: it does not read, change or connect to the game.
+A Windows desktop helper for Escape from Tarkov. It works from screenshots you paste, public data
+and, when you press “Sync quests”, the log files that the game writes. It does not touch the running game.
 
 ## What it does
 
@@ -11,27 +11,30 @@ data only: it does not read, change or connect to the game.
 - **Flea deals** (+ menu): items that cost less on the flea than a trader pays
 - **Quest Guide** (+ menu): plans your next raids, ranks your quests and lists the items and keys to get
 
+- **Sync quests** (in Maps and Quest Guide): gets started, completed and failed quests from the game's logs,
+  leaves out everything from before a reset, and shows the changes before saving them
+
 PvP, PvE and Seasonal each have their own prices and quest progress.
 
 ## Start
 
-Install Python 3.13, then double-click `Start Tarkov Trader Marker.bat`. The first start installs what is
+Install Python 3.13, then double-click `Start StashPilot.bat`. The first start installs what is
 needed into `.venv`. By hand:
 
 ```
 py -3 -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
-.venv\Scripts\python -m tarkovsell
+.venv\Scripts\python -m stashpilot
 ```
 
 A screenshot can also be scanned without the window:
-`.venv\Scripts\python -m tarkovsell.core.scan shot.png --mode PvE`
+`.venv\Scripts\python -m stashpilot.core.scan shot.png --mode PvE`
 
 ## Layout
 
 ```
-tarkovsell/
-  core/     prices, screenshot scanning, keys, quests, routes and the raid planner
+stashpilot/
+  core/     prices, screenshot scanning, keys, quests, game logs, routes and the raid planner
   ui/       the window (window.py) and its pages
   assets/   pictures the app uses
   paths.py  where settings and downloads are kept

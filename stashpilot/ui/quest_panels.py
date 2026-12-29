@@ -4,11 +4,12 @@ import threading
 
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QBrush, QColor, QDesktopServices
-from PySide6.QtWidgets import (QCheckBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QTextBrowser,
+from PySide6.QtWidgets import (QCheckBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QPushButton, QTextBrowser,
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from ..core.planner import QuestBook
 from ..core.wikiquests import norm
+from .quest_sync import QuestSync
 
 GRAY = QColor(125, 125, 125)
 
@@ -28,6 +29,11 @@ class QuestPanel(QWidget):
                                 clearButtonEnabled=True)
         self.mine = QCheckBox("Only mine", checked=cfg["quests_only_mine"])
         self.mine.setToolTip("Show only the quests you ticked")
+        self.syncer = QuestSync(self)
+        self.sync = QPushButton("Sync quests")
+        self.sync.setToolTip("Gets started and completed quests from the game's own log files.\n"
+                             "You see what changes before anything is saved.")
+        self.sync.clicked.connect(lambda: self.syncer.start(self.window()))
         self.tree = QTreeWidget()
         self.tree.setHeaderLabels(["Quest", "Trader", "Level"])
         self.tree.setWordWrap(True)
@@ -43,6 +49,7 @@ class QuestPanel(QWidget):
         row = QHBoxLayout()
         row.addWidget(self.search, 1)
         row.addWidget(self.mine)
+        row.addWidget(self.sync)
         box.addLayout(row)
         box.addWidget(self.tree, 1)
         box.addWidget(QLabel("Tick the quests you have. Open one with the arrow to tick\n"
@@ -102,12 +109,27 @@ class QuestPanel(QWidget):
     def active(self):
         return set(self.saved("quests_active"))
 
+    def forget(self, quests):
+        """As if you never had these: for quests of an earlier character."""
+        gone = set(quests)
+        goals = {g.id for q in self.book.quests if q.id in gone for g in q.goals}
+        for what, ids in (("quests_active", gone), ("quests_done", gone), ("quests_steps", goals)):
+            self.saved(what)[:] = [i for i in self.saved(what) if i not in ids]
+        self.drop_notes(gone, goals)
+
+    def drop_notes(self, quests, goals):
+        """What the Quest Guide remembers about quests that are over."""
+        for what, ids in (("guide_pins", quests), ("guide_counts", goals)):
+            for i in ids & set(self.cfg[what].get(self.mode, {})):
+                del self.cfg[what][self.mode][i]
+
     def store(self, completed, added, failed, steps=None):
         """Quests that are over leave your list, new ones join it. steps: {goal id: finished}"""
         steps = steps or {}
         active, done, saved = (self.saved(k) for k in ("quests_active", "quests_done", "quests_steps"))
         gone = {*completed, *failed}
         over = {g.id for q in self.book.quests if q.id in gone for g in q.goals}
+        self.drop_notes(gone, over)
         saved[:] = [i for i in saved if i not in over and steps.get(i, True)] \
             + [i for i, on in steps.items() if on and i not in saved and i not in over]
         active[:] = [i for i in active if i not in gone] + [i for i in added if i not in active]

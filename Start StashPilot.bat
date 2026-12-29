@@ -5,7 +5,7 @@ if not exist ".venv\Scripts\pythonw.exe" (
     py -3 -m venv .venv || goto failed
     ".venv\Scripts\python.exe" -m pip install -r requirements.txt || goto failed
 )
-start "" ".venv\Scripts\pythonw.exe" -m tarkovsell
+start "" ".venv\Scripts\pythonw.exe" -m stashpilot
 exit /b
 
 :failed

@@ -142,6 +142,11 @@ class GuidePage(QWidget):
             if text:
                 bar.addWidget(QLabel(text))
             bar.addWidget(w)
+        self.sync = QPushButton("Sync quests")
+        self.sync.setStyleSheet(BUTTON)
+        self.sync.setToolTip(quests.sync.toolTip())
+        self.sync.clicked.connect(quests.sync.click)
+        bar.addWidget(self.sync)
         bar.addStretch()
         self.tabs, self.tab_bar = QButtonGroup(self), QHBoxLayout()
         self.tab_bar.setSpacing(4)
@@ -367,7 +372,7 @@ class GuidePage(QWidget):
         active, done, steps = (frozenset(self.quests.saved(k)) for k in ("quests_active", "quests_done", "quests_steps"))
         if not active:
             self.made_of = None
-            self.show_nothing("Tick the quests you have first. The guide then plans your raids. "
+            self.show_nothing("Press “Sync quests” to get them from the game's logs, or tick them yourself. The guide then plans your raids. "
                               "<a style='color:#e8b846' href='quests'>Open the quest list</a>")
             return
         c, first = self.cfg, self.first.currentText()
@@ -776,11 +781,6 @@ class GuidePage(QWidget):
         if QMessageBox.question(self, "Quest completed", text) != QMessageBox.Yes:
             return
         self.quests.store([i], [x.id for x in new], [x.id for x in failed])
-        gone = {i, *(x.id for x in failed)}
-        for k in gone:
-            self.mine("guide_pins").pop(k, None)
-            for g in self.guide.by_id[k].goals:
-                self.mine("guide_counts").pop(g.id, None)
         self.status(f"“{q.name}” completed, {len(new)} new quest{'s' * (len(new) != 1)} added.")
         self.changed_quests()
 
