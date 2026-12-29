@@ -3,6 +3,7 @@ import copy
 import ctypes
 import html
 import json
+import os
 import sys
 import threading
 import time
@@ -17,7 +18,7 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox,
                                QSpinBox, QSplitter, QStackedWidget, QTableWidget, QTableWidgetItem, QVBoxLayout,
                                QWidget)
 
-from ..core import needs, scan
+from ..core import needs, scan, update
 from ..paths import ROOT
 from . import theme
 from .flips_page import FlipsPage
@@ -32,6 +33,7 @@ from .maps_page import MapsPage
 from .notice import Notice, Profile
 from .quest_sync import SyncButton
 from .tour import Step, Tour
+from .update import Updates
 from ..core.prices import MODES, TTL, Market, age, downloaded
 
 SETTINGS = ROOT / "settings.json"
@@ -50,7 +52,7 @@ DEFAULTS = {"mode": "PvP", "edition": "Standard", "threshold": 10000, "level": 7
             "loot_what": "money", "loot_docs_off": [], "loot_box": "Safe", "loot_item": "", "loot_minutes": 20,
             "loot_quests": False, "way_loot": "", "way_detour": "Some detour",
             "group": None, "group_name": "", "group_shared": True, "group_accept": True,
-            "tour_seen": False, "notice_seen": False, "profile_set": False}
+            "tour_seen": False, "notice_seen": False, "profile_set": False, "update_asked": ""}
 MAP_VIEWS = {"maps": "quests", "loot": "loot", "docs": "docs"}      # one page, for different things
 PAGES = ("home", *MAP_VIEWS, "flips", "hideout", "guide", "group", "guns")     # views that do not show the screenshot
 LABELS = {"trader": "Sell to trader", "noprice": "No flea price", "later": "Keep for flea", "flea": "Flea", "none": "Can't sell", "keep": "Keep",
@@ -312,6 +314,9 @@ class Window(QMainWindow):
                              lambda: {r.item.id for r in self.results or [] if r.item}, self.level.value)
         self.sync = SyncButton(self.maps.quests)
         self.statusBar().insertPermanentWidget(0, self.sync)
+        self.again = False                  # start again after closing
+        self.updates = Updates(self, self.cfg, self.save_settings, self.start_again)
+        self.statusBar().insertPermanentWidget(0, self.updates.button)
         self.flips = FlipsPage(self.status.emit, self.cfg, self.level.value)
         self.flips.changed.connect(self.save_settings)
         self.flips_busy = False
@@ -418,6 +423,14 @@ class Window(QMainWindow):
             self.ask_profile()
         if not self.cfg["tour_seen"]:
             self.start_tour()
+        self.updates.look()
+
+    def start_again(self):
+        """The new version is in place"""
+        self.save_settings()
+        self.again = True
+        self.close()
+        QApplication.quit()
 
     def ask_profile(self):
         """Once, also for those who had StashPilot before it knew the editions"""
@@ -1108,4 +1121,8 @@ def main():
     w = Window()
     w.show()
     QTimer.singleShot(500, w.first_tour)
-    sys.exit(app.exec())
+    code = app.exec()
+    if w.again:
+        os.startfile(ROOT / update.START)       # also gets new parts when the new version needs them
+        os._exit(0)                             # now: they cannot be replaced while this still runs
+    sys.exit(code)

@@ -19,6 +19,7 @@ HELP = {
         "Press <b>Sync quests</b> to get your quests from the game, and again after you handed some in. Much of the app gets better with them."], [
         "StashPilot is free and open source. If you paid for this software you got scammed.",
         "Every page has this button, with its own explanation.",
+        "When there is a new version you get asked once if you want it. After that, <b>Get</b> at the bottom still gets it.",
         "Alt+Home brings you back here."]),
     "trader": ("Sell to traders", "Shows which trader pays the most for each item in your stash.", [
         SCAN, "Every item gets a frame in the colour of its best trader, with the price. The list on the right adds it all up.",

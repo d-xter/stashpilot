@@ -69,6 +69,10 @@ You need 64-bit Windows 10 or 11. Download the zip, unpack it and double-click `
 You do not have to install Python: the first start downloads its own copy and everything else into the
 folder `.python`, which takes a few minutes. To remove the app, delete its folder.
 
+When StashPilot starts it asks GitHub whether there is a newer release. If so, you see what is new and choose whether to
+download it. It then puts the new files in place and starts again; your settings, quests and group stay. With your own
+Python, also run the `pip install` line below after an update. A git copy is never changed: use `git pull`.
+
 With your own Python 3.13:
 
 ```
