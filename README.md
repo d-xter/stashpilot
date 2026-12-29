@@ -28,8 +28,11 @@ PvP, PvE and Seasonal each have their own prices and quest progress.
 
 ## Start
 
-Install Python 3.13, then double-click `Start StashPilot.bat`. The first start installs what is
-needed into `.venv`. By hand:
+You need 64-bit Windows 10 or 11. Download the zip, unpack it and double-click `Start StashPilot.bat`.
+You do not have to install Python: the first start downloads its own copy and everything else into the
+folder `.python`, which takes a few minutes. To remove the app, delete its folder.
+
+With your own Python 3.13:
 
 ```
 py -3 -m venv .venv
