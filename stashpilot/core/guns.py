@@ -428,9 +428,10 @@ class Arsenal:
                     ids = []
                 if name.startswith(("mod_tactical", "mod_foregrip")) and not need:      # sideways on a rail
                     ids = [j for j in ids if not self.parts[j].kinds & OPTICS and j not in holders]
+                every = ids
                 ids = [j for j in ids if (j in optics if self.parts[j].kinds & OPTICS else
                                           j not in holders or optics and "backup" not in self.name(j).lower())]
-                new.append((sid, name, need, ids))
+                new.append((sid, name, need, ids or every if need else ids))     # it cannot do without: a fixed scope
             out[i] = new
         return out
 
