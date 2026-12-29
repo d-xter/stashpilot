@@ -11,6 +11,8 @@ import time
 import urllib.parse
 from dataclasses import dataclass, field
 
+import numpy as np
+
 from . import prices
 from . import wikiquests
 from .keys import API_TTL, SAME_MAP, _values
@@ -25,6 +27,8 @@ SAME_SPOT = 30          # possible places of one item this close together are se
 IN_RAID = ("shoot", "findItem", "extract", "useItem", "visit", "mark", "plantItem",
            "plantQuestItem", "findQuestItem")
 BELOW = re.compile(r"under|bunker|garage|tunnel|basement|technical|\(-", re.I)     # floors under the ground floor
+REACH, AGAIN = 0.8, 0.8    # what counts as nearby, as a part of the size of the route | metres for a metre walked before coming back
+LONGER = 1.25               # how much longer a route may get to finish one area before the next
 CROSS = 40              # metres that going under the ground costs where the ways in are not known
 # The only ways in and out under the ground, (x, y, z) at the surface. A route changes level nowhere else.
 # Reserve: surface accesses on re3mr's map of the tunnels; the storage bunker is read off the tarkov.dev picture.
@@ -579,7 +583,7 @@ class QuestBook:
             out.end = min(exits, key=lambda e: here.metres(start, e[1])) if start else exits[0]
             out.length = here.metres(start, out.end[1]) if start else 0
         if nodes:
-            route, out.end, out.length = shortest(nodes, start, exits, metres=here.metres)
+            route, out.end, out.length = shortest(nodes, start, exits, metres=here.metres, tidy=True)
             for n, spot in route:
                 task = nodes[n]["q"], nodes[n]["text"], here.floor(spot), nodes[n]["id"]
                 last = out.stops[-1] if out.stops else None
@@ -625,9 +629,63 @@ def _clusters(points, metres):
     return [min(g, key=lambda p: sum(metres(p, o) for o in g)) for g in groups]
 
 
-def shortest(nodes, start, exits, budget=0.8, metres=distance):
+def _tidy(best, others, d, started, after):
+    """The shortest route leaves a thing behind when fetching it on the way back saves a few metres. In a raid that is
+    wrong: you may not live to come back. So a stop costs extra when you were near it, walked away and return.
+    after: {spot: the spots that must come before it}. Always as many tries, so that every PC finds the same route."""
+    first, n, d = 0 if started else 1, len(best), d.astype(np.float32)
+    inner = best[first:-1]
+    near = max(60.0, REACH * float(d[np.ix_(inner, inner)].max()))
+    close = np.clip(1 - d / near, 0, None)
+    upper = np.triu(np.ones((n - 1 - first,) * 2, bool), 1)
+    most = float(d[best[:-1], best[1:]].sum()) * LONGER
+    pairs = np.array([(a, b) for b, those in after.items() for a in those], int).reshape(-1, 2)
+
+    def costs(routes):
+        legs = d[routes[:, :-1], routes[:, 1:]]
+        total = legs.sum(axis=1)
+        at = np.concatenate((np.zeros((len(routes), 1), np.float32), np.cumsum(legs, axis=1)), axis=1)[:, first:-1]
+        r = routes[:, first:-1]
+        rows, cols = r[:, :, None], r[:, None, :]
+        away = np.clip(at[:, None, :] - at[:, :, None] - d[rows, cols], 0, near)    # walked between them for nothing
+        value = total + AGAIN * (close[rows, cols] * away * upper).max(axis=1).sum(axis=1) + 5 * np.clip(total - most, 0, None)
+        if len(pairs):
+            place = np.zeros((len(routes), len(d)), int)
+            np.put_along_axis(place, routes, np.arange(n)[None, :], 1)
+            value = value + 1e6 * (place[:, pairs[:, 0]] > place[:, pairs[:, 1]]).any(axis=1)
+        return value
+
+    # many routes at once, each changed a little again and again. Worse ones are kept less and less often
+    many, steps, dice = 96, 250 + 50 * n, np.random.default_rng(1)
+    starts = [best, *others[:7]]
+    routes = np.array([starts[k % len(starts)] for k in range(many)])
+    value = costs(routes)
+    k = int(value.argmin())
+    found = float(value[k]), routes[k].copy()
+    line, row = np.arange(n)[None, :], np.arange(many)
+    for step in range(steps):
+        size = np.minimum(dice.integers(1, 9, many), n - 2)
+        i = 1 + (dice.random(many) * (n - 1 - size)).astype(int)        # a stretch, and where it goes
+        to = 1 + (dice.random(many) * (n - 1)).astype(int)
+        turn = np.where(dice.random(many) < 0.5, -1, 1)
+        part = (line >= i[:, None]) & (line < (i + size)[:, None])
+        key = np.where(part, to[:, None] - 0.5 + turn[:, None] * (line - i[:, None]) / 100, line)
+        key[:, 0], key[:, -1] = -9, n + 9
+        new = routes[row[:, None], np.argsort(key, axis=1, kind="stable")]
+        c = costs(new)
+        heat = near * 0.25 * (1 - step / steps) ** 2 + 0.01
+        keep = c < value - heat * np.log(np.clip(dice.random(many), 1e-9, 1))
+        routes[keep], value[keep] = new[keep], c[keep]
+        k = int(value.argmin())
+        if value[k] < found[0] - 0.01:
+            found = float(value[k]), routes[k].copy()
+    return [int(i) for i in found[1]]
+
+
+def shortest(nodes, start, exits, budget=0.8, metres=distance, tidy=False):
     """Order in which to visit all nodes, each at one of its spots, ending at an exit.
-    A node comes later than those in its "after" list. -> [(node, spot)], exit, metres"""
+    A node comes later than those in its "after" list. tidy: rather walk a little more than leave something behind
+    that is nearby and come back for it at the end. -> [(node, spot)], exit, metres"""
     spots = [(n, s) for n, node in enumerate(nodes) for s in node["spots"]]
     own = [[i for i, (m, _) in enumerate(spots) if m == n] for n in range(len(nodes))]
     S, E = len(spots), len(spots) + 1
@@ -694,20 +752,22 @@ def shortest(nodes, start, exits, budget=0.8, metres=distance):
                             break
         return r
 
-    stop = time.time() + budget
+    stop = time.time() + (10 if tidy else budget)   # tidy: the number of tries ends it, not the speed of the PC
     firsts = [None] if start is not None else [i for i in range(S) if not after[spots[i][0]]]
     tries = sorted((greedy(f) for f in firsts), key=cost)
     if start is not None:                           # other beginnings, to not get stuck in the first idea
         tries += sorted((greedy(i) for i in range(S) if not after[spots[i][0]]), key=cost)
-    best = None
+    best, seen = None, []
     for t in tries:
         t = improve(t)
+        seen.append(t)
         if best is None or cost(t) < cost(best) - 1e-6:
             best = t
         if time.time() > stop:
             break
+    tries = 25 if tidy else 80
     dice = random.Random(1)                         # always the same route for the same quests
-    for _ in range(80 if len(nodes) > 2 else 0):    # shake the best one a little and tidy it again
+    for _ in range(tries if len(nodes) > 2 else 0):    # shake the best one a little and tidy it again
         if time.time() > stop:
             break
         inner = best[1:-1]
@@ -718,6 +778,10 @@ def shortest(nodes, start, exits, budget=0.8, metres=distance):
             t = improve(t)
             if cost(t) < cost(best) - 1e-6:
                 best = t
+    if tidy and len(nodes) > 2:
+        used = {spots[i][0]: i for i in best[1:-1]}         # each thing stays at the spot that was chosen for it
+        first = {i: {used[m] for m in after[n]} for n, i in used.items()} if linked else {}
+        best = _tidy(best, [r for r in sorted(seen, key=cost) if set(r) == set(best)], np.array(d), start is not None, first)
     route = [spots[i] for i in best[1:-1]]
     end = min(exits, key=lambda e: metres(route[-1][1], e[1]), default=None)
     return route, end, cost(best)
