@@ -3,12 +3,14 @@ import gzip
 import json
 import math
 import os
+import ssl
 import threading
 import time
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from datetime import datetime
+from functools import cache
 
 from ..paths import ROOT
 
@@ -20,10 +22,23 @@ OLD = 24 * 3600         # a flea price not checked for this long gets a warning
 FEW = 5                 # fewer flea offers than this: the average says little
 
 
+@cache
+def trust():
+    """Windows gets the certificates of some sites only when a program of its own needs them, and Python cannot ask for
+    that. So on some PCs those of the wiki's pictures and the group relay are missing: bring our own list as well."""
+    context = ssl.create_default_context()
+    try:
+        import certifi
+        context.load_verify_locations(certifi.where())
+    except (ImportError, OSError):
+        pass
+    return context
+
+
 def fetch(url, timeout=60):
     req = urllib.request.Request(url, headers={"User-Agent": "stash-price-tool/1.0",
                                                "Accept-Encoding": "gzip"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
+    with urllib.request.urlopen(req, timeout=timeout, context=trust()) as r:
         data = r.read()
         return gzip.decompress(data) if r.headers.get("Content-Encoding") == "gzip" else data
 

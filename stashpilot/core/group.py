@@ -15,7 +15,8 @@ import time
 import urllib.error
 import urllib.request
 import zlib
-from functools import cache
+
+from .prices import trust
 
 SERVER = "https://ntfy.sh"
 MOST = 5                    # players in a group
@@ -94,19 +95,6 @@ def fit(code, state):
 def first(members):
     """The players that are in: when too many join at once, those who came first."""
     return sorted(members, key=lambda m: (m["joined"], m["id"]))[:MOST]
-
-
-@cache
-def trust():
-    """Windows gets the certificates of some sites only when a program of its own needs them, and Python cannot ask for
-    that. So on some PCs the one of the relay is missing: bring our own list as well."""
-    context = ssl.create_default_context()
-    try:
-        import certifi
-        context.load_verify_locations(certifi.where())
-    except (ImportError, OSError):
-        pass
-    return context
 
 
 def why(error):
