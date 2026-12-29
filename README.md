@@ -29,6 +29,7 @@ The home screen has two sections. Paste a stash screenshot anywhere and it opens
   your name, quests, game mode and raid map go through the public relay [ntfy.sh](https://ntfy.sh), encrypted
   with the group code. Anyone with the code can read them, so only give it to people you play with.
   “Done for everyone” on a step of the map also marks it for the friends who have that quest.
+  Choose a map there and one button opens it in Maps with only the quests you have together.
   Mark who died, and they are left out until their next raid
 - **Sync quests** (in Maps and Quest Guide): gets started, completed and failed quests from the game's logs,
   leaves out everything from before a reset, and shows the changes before saving them

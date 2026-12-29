@@ -13,7 +13,7 @@ from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QImage, QKeySequence, QPainter, QPixmap, QShortcut
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QFileDialog, QFrame, QGraphicsScene,
                                QGraphicsView, QHBoxLayout,
-                               QLabel, QMainWindow, QProgressBar, QPushButton, QSlider,
+                               QLabel, QMainWindow, QMessageBox, QProgressBar, QPushButton, QSlider,
                                QSpinBox, QSplitter, QStackedWidget, QTableWidget, QTableWidgetItem, QVBoxLayout,
                                QWidget)
 
@@ -296,6 +296,7 @@ class Window(QMainWindow):
         self.group.changed.connect(self.group_changed)
         self.group.problem.connect(self.status)
         self.group_page = GroupPage(self.status.emit, self.cfg, self.save_settings, self.group, self.maps.quests)
+        self.group_page.wanted.connect(self.open_group_raid)
         self.home = HomePage()
         self.home.opened.connect(self.open_section)
         self.home.picked.connect(self.go)
@@ -814,6 +815,23 @@ class Window(QMainWindow):
     def go_to_maps(self, place):
         self.go("maps")
         self.maps.open(place)
+
+    def open_group_raid(self, place, quests):
+        """The quests of your group on a map: opens it with only these switched on."""
+        mode = self.maps.quests.mode
+        off = self.cfg["quests_off"].get(mode, {}).get(place, [])
+        new = {q.id for q in self.maps.quests.book.quests if q.id in self.maps.quests.active() and q.id not in quests
+               and (place in q.maps or not q.maps)}
+        if off and set(off) != new and set(off) != self.planner.sent.get(place) and QMessageBox.question(
+                self, "Plan with your group", f"You switched some quests off yourself on {place}. "
+                "Replace that with the quests of your group?") != QMessageBox.Yes:
+            return
+        self.planner.sent[place] = new
+        self.go_to_maps(place)
+        self.maps.set_off(list(new))
+        self.maps.refresh()
+        self.status.emit(f"{place} with the {len(quests)} quests from your group list. Your other quests are only switched "
+                         "off for this map: tick them beside the map to add them." if new else f"{place}, with all your quests.")
 
     def open_raid(self, place, quests):
         """A raid from the Quest Guide: opens its map with only these quests switched on."""

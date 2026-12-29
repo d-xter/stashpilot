@@ -306,6 +306,8 @@ class Group(QObject):
 
 
 class GroupPage(QWidget):
+    wanted = Signal(str, object)            # plan this map in Maps: place, quest ids
+
     def __init__(self, status, cfg, save, the_group, quests):
         super().__init__()
         self.status, self.cfg, self.save, self.group, self.quests = status, cfg, save, the_group, quests
@@ -435,9 +437,14 @@ class GroupPage(QWidget):
         self.accept.setToolTip("When a friend presses “Done for everyone” on a step that you have too.\n"
                                "You can always undo it above the map.")
         self.accept.toggled.connect(self.accept_toggled)
+        self.listed = []                    # those of your own quests that are in the list
+        self.plan = deck(QPushButton(), "to_map")
+        self.plan.setStyleSheet(MAIN.replace("8px 18px", "5px 14px"))
+        self.plan.setToolTip("Opens this map with only the quests of this list that you have, to plan a raid together")
+        self.plan.clicked.connect(lambda: self.wanted.emit(self.places.currentText(), set(self.listed)))
         bar = QHBoxLayout()
         bar.addWidget(QLabel("Map"))
-        for w in (self.places, self.shared, self.accept):
+        for w in (self.places, self.plan, self.shared, self.accept):
             bar.addWidget(w)
         bar.addStretch()
         bar.addWidget(self.search)
@@ -588,7 +595,7 @@ class GroupPage(QWidget):
         for col, width in ((1, 80), (2, 110), *((n, 120) for n in range(4, t.columnCount()))):
             t.setColumnWidth(col, width)
         only = self.shared.isChecked() and len(people) > 1
-        items = []
+        items, self.listed = [], []
         for q, has in sorted(rows, key=lambda r: (-sum(map(bool, r[1])), r[0].name)):
             n = sum(map(bool, has))
             if only and n < 2 or chosen != ANY and q.maps and chosen not in q.maps \
@@ -607,5 +614,11 @@ class GroupPage(QWidget):
                 if h:
                     item.setToolTip(col, f"{h[0]} of {h[1]} steps finished")
             items.append(item)
+            if has[0]:
+                self.listed.append(q.id)
+        n = len(self.listed)
+        self.plan.setText("Choose a map to plan" if chosen == ANY else f"Plan {'this quest' if n == 1 else f'these {n} quests'} "
+                          f"on {chosen}" if n else "No quests of yours to plan")
+        self.plan.setEnabled(chosen != ANY and n > 0)
         t.addTopLevelItems(items)
         t.verticalScrollBar().setValue(at)
