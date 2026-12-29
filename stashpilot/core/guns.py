@@ -14,7 +14,6 @@ from . import prices
 from .keys import API_TTL, _values
 
 SIGHTS, SILENCER, MAGAZINE = "5448fe7a4bdc2d6f028b456b", "550aa4cd4bdc2dd8348b456c", "5448bc234bdc2d3c308b4569"
-IRON = "55818ac54bdc2d5b648b456e"
 MOUNT, FRONT = "55818b224bdc2dde698b456f", {"55818a104bdc2db9688b4569", "56ea9461d2720b67698b456f", "555ef6e44bdc2de9068b457e"}
 RED_DOT = {"55818ad54bdc2ddc698b4569", "55818acf4bdc2dde698b456b"}
 SCOPE = {"55818ae44bdc2dde698b456c", "55818add4bdc2d5b648b456f"}
@@ -50,7 +49,6 @@ GOALS = {
     "Best ergonomics": Goal([(100, 1)], 0.2, 0.8, 1e-6, "As quick to handle as possible, with little regard for recoil.")}
 AWKWARD = 3             # points off for a sight on the handguard instead of on the receiver
 AUTOMATIC = {"Assault rifle", "Assault carbine", "SMG"}     # nobody plays these with 10 rounds
-AUTO, NONE = "auto", "none"     # a sight that suits the kind of gun | you put one on yourself
 LOCKED, NOWHERE = 1_000_000, 10_000_000         # counted on top of the price when a quest cannot do without such a part
 TRIES = 150             # combinations of parts that exclude each other
 CLOSE = 0.05            # points: a build this near to the best possible is good enough
@@ -439,28 +437,9 @@ class Arsenal:
         levels = (self.raw[i].get("properties") or {}).get("zoomLevels") or []
         return max((z for some in levels for z in (some if isinstance(some, list) else [some])), default=1)
 
-    def sights(self, gun, sight):
-        """What to try for a wish, the best first. -> [(sights that count, whether iron sights do too, text if it is second best)]"""
-        dots = frozenset(i for i, p in self.parts.items() if p.kinds & RED_DOT)
-        far = lambda least: frozenset(i for i, p in self.parts.items() if p.kinds & SCOPE and self.zoom(i) >= least)
-        none = frozenset()
-        kind = self.kind(self.raw[gun.id])
-        own = none, False, "No separate sight fits that you can buy, so it only has what is built into the gun."
-        if sight == "red dot":
-            return [(dots, False, "")]
-        if sight == "scope":
-            return [(far(2), False, "")]
-        if sight == NONE:
-            return [(none, False, "")]
-        if sight == AUTO and kind == "Sniper rifle":
-            return [(far(6), False, ""), (far(2), False, "No strong scope fits that you can buy."),
-                    (dots, False, "No scope fits that you can buy."), (none, True, "No scope fits that you can buy."), own]
-        if sight == AUTO and kind == "Marksman rifle":
-            return [(far(3), False, ""), (dots, False, "No scope fits that you can buy."),
-                    (none, True, "No scope fits that you can buy."), own]
-        if sight == AUTO and kind not in ("Handgun", "Shotgun", "Revolver Pistol", "Revolver Shotgun", "Grenade launcher", "Revolver Launcher"):
-            return [(dots, False, ""), (none, True, "No red dot fits that you can buy."), own]
-        return [(none, True, ""), own]
+    def optics(self, gun):
+        """The sights that fit on a gun, if need be with a mount"""
+        return {i for slots in self.tree(gun, self.parts).values() for *_, ids in slots for i in ids if self.parts[i].kinds & OPTICS}
 
     def magazines(self, gun, rounds):
         """-> [(magazines that count, text if it is second best)]. Without a wish at least as many rounds as standard"""
@@ -479,25 +458,20 @@ class Arsenal:
     def usable(self, gun, own, shop, stretch):
         return self.parts if stretch else {i for i in self.parts if i in own or self.cheapest(i, shop)}
 
-    def best(self, gun, shop, goal="Meta", budget=0, sight=AUTO, silenced=False, rounds=0):
-        """The best build with what you can buy. sight: NONE, AUTO, "" (iron sights), "red dot" or "scope". rounds: least
-        in the magazine. -> Build, or None when it cannot be done"""
+    def best(self, gun, shop, goal="Meta", budget=0, sight="", silenced=False, rounds=0):
+        """The best build with what you can buy. sight: the one that must be on it, or "" for none. rounds: least in the
+        magazine. -> Build, or None when it cannot be done"""
         goal = GOALS[goal]
         silencers = [{i for i, p in self.parts.items() if SILENCER in p.kinds}] if silenced else []
-        irons = {i for i, p in self.parts.items() if IRON in p.kinds}
-        all_ = self.tree(gun, self.parts)
-        rear = {i for slots in all_.values() for _, name, _, ids in slots if name.startswith("mod_sight_rear") for i in ids}
-        irons = irons & rear or irons
-        holds = any(self.parts[i].kinds & OPTICS for i in all_ if i in self.parts)
-        for optics, iron, less in self.sights(gun, sight):
+        tries = [(frozenset(), f"The {self.name(sight)} does not fit on this gun with the mounts that you can buy, so it has no sight."
+                  if sight else "")]
+        if sight in self.optics(gun):
+            tries.insert(0, (frozenset([sight]), ""))
+        for optics, less in tries:
             for mags, few in self.magazines(gun, rounds):
                 groups = silencers + ([mags] if mags is not None else [])
-                eyes = optics | (irons if iron else set())
-                if not any(i in all_ for i in eyes):
-                    if sight in ("red dot", "scope") and holds:
-                        continue            # there are other sights for it, but not this kind
-                else:                       # else it has sights of its own that do not come off
-                    groups = [eyes, *groups]
+                if optics:
+                    groups = [set(optics), *groups]
                 b = self.fitted(gun, shop, goal, budget, groups, optics)
                 if b:
                     b.notes = [t for t in (less, few) if t]

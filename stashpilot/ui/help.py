@@ -90,7 +90,7 @@ HELP = {
         "suppressor, a magazine size or a budget if you like.",
         "<b>Quest guns</b>: pick a quest and get the cheapest gun that meets everything it asks for.",
         "Buy the top line first. Below it stand the parts, each under the part it goes on, with who sells it."], [
-        "Builds come without a sight, so you can add the one you like. Tick <b>Sight</b> to have one picked by its stats and price.",
+        "Builds come without a sight. Tick <b>Sight</b> to look through the ones that fit, with the pictures of eftcompare.com, and pick one.",
         "Every gun gets at least a magazine of the normal size, and no parts that only add a point.",
         "Red parts you cannot buy yet. The text tells which trader level or quest is missing.",
         "Parts that a quest unlocks only count when you completed it, so sync your quests.",

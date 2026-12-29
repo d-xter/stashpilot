@@ -13,11 +13,11 @@ from ..core import guns
 from ..core.scan import text_on, trader_color
 from .flips_page import AMBER, GRAY, GREEN
 from .hideout_page import LEVEL
+from .sight_dialog import SightDialog
 from .theme import deck, icon
 
 COLUMNS = ["Part", "Slot", "Ergonomics", "Recoil", "Price", "Where"]
 WIDTHS = (330, 110, 85, 65, 90)
-SIGHTS = {"Fitting sight": guns.AUTO, "Red dot": "red dot", "Scope": "scope", "Iron sights": ""}
 BEST, QUESTS = "best", "quests"
 RED = QColor(255, 120, 105)
 STATES = {"mine": "you have it", "new": "later", "done": "done"}
@@ -93,14 +93,12 @@ class GunsPage(QWidget):
         for n, goal in enumerate(guns.GOALS.values()):
             self.aim.setItemData(n, goal.about, Qt.ToolTipRole)
         self.aim.setToolTip("\n\n".join(f"{name}: {goal.about}" for name, goal in guns.GOALS.items()))
-        self.sight = QComboBox()
-        self.sight.addItems(SIGHTS)
-        self.sight.setCurrentText(cfg["guns_optic"])
-        self.sight.setToolTip("Fitting sight: a red dot, a scope on marksman and sniper rifles, iron sights on pistols and shotguns")
+        self.sight = QPushButton()
+        self.sight.setMaximumWidth(190)
+        self.sight.clicked.connect(self.pick_sight)
         self.sighted = QCheckBox("Sight", checked=cfg["guns_sighted"])
         self.sighted.setToolTip("Off: the gun comes without a sight, so you can add the one you like.\n"
-                                "On: adds one by its stats and price. How well it looks through is not in those.")
-        self.sight.setVisible(cfg["guns_sighted"])
+                                "On: look through the ones that fit, with the pictures of eftcompare.com, and pick one.")
         self.silenced = QCheckBox("Suppressor", checked=cfg["guns_silenced"])
         self.rounds = QSpinBox(maximum=100, singleStep=10, value=cfg["guns_rounds"], specialValueText="normal")
         self.budget = QSpinBox(maximum=10_000_000, singleStep=25_000, groupSeparatorShown=True, suffix=" ₽",
@@ -140,9 +138,10 @@ class GunsPage(QWidget):
 
         self.later = QTimer(self, singleShot=True, interval=200)
         self.later.timeout.connect(self.make)
-        for signal in (self.flea.toggled, self.barters.toggled, self.aim.currentIndexChanged, self.sight.currentIndexChanged,
-                       self.silenced.toggled, self.sighted.toggled, self.rounds.valueChanged, self.budget.valueChanged):
+        for signal in (self.flea.toggled, self.barters.toggled, self.aim.currentIndexChanged,
+                       self.silenced.toggled, self.rounds.valueChanged, self.budget.valueChanged):
             signal.connect(self.setting)
+        self.sighted.clicked.connect(self.sight_ticked)
         self.tabs.idClicked.connect(self.tab_changed)
         self.search.textChanged.connect(self.filter)
         self.done.toggled.connect(self.fill)
@@ -150,6 +149,7 @@ class GunsPage(QWidget):
         self.table.itemDoubleClicked.connect(self.copy_name)
         self.got.connect(self.on_got)
         self.built.connect(self.on_built)
+        self.show_sight()
         self.clear("Loading guns and parts…")
 
     # ---- data
@@ -178,7 +178,11 @@ class GunsPage(QWidget):
             self.clear("Could not load the guns: " + error)
             return
         self.arsenal = arsenal
+        if self.cfg["guns_sight"] not in arsenal.parts:
+            self.cfg["guns_sight"] = ""
+            self.sighted.setChecked(False)
         self.show_traders()
+        self.show_sight()
         self.clear("Pick a gun on the left.")
         self.fill()
 
@@ -232,13 +236,42 @@ class GunsPage(QWidget):
         self.later.start()
 
     def setting(self):
-        self.sight.setVisible(self.sighted.isChecked())
         self.cfg.update(guns_flea=self.flea.isChecked(), guns_barters=self.barters.isChecked(),
-                        guns_aim=self.aim.currentText(), guns_optic=self.sight.currentText(),
+                        guns_aim=self.aim.currentText(), 
                         guns_silenced=self.silenced.isChecked(), guns_sighted=self.sighted.isChecked(), guns_rounds=self.rounds.value(),
                         guns_budget=self.budget.value())
         self.save()
         self.later.start()
+
+    def sight_ticked(self, on):
+        if on and not self.cfg["guns_sight"]:
+            self.pick_sight()
+        else:
+            self.setting()
+            self.show_sight()
+
+    def pick_sight(self):
+        """Shows the sights that fit on this gun, and the view through them"""
+        gun = self.arsenal and self.goal and self.goal[0] == "gun" and self.arsenal.guns[self.goal[1]]
+        if gun:
+            dialog = SightDialog(self, self.arsenal, gun, self.shop(), self.cfg["guns_sight"])
+            if dialog.exec() == SightDialog.Accepted:
+                self.cfg["guns_sight"] = dialog.picked()
+                self.sighted.setChecked(True)
+            dialog.deleteLater()
+        else:
+            self.status("Pick a gun on the left first. Then you see the sights that fit on it.")
+        if not self.cfg["guns_sight"]:
+            self.sighted.setChecked(False)
+        self.setting()
+        self.show_sight()
+
+    def show_sight(self):
+        i = self.cfg["guns_sight"]
+        known = bool(self.arsenal and i in self.arsenal.parts)
+        self.sight.setText(self.arsenal.short(i) if known else "Pick one…")
+        self.sight.setToolTip((self.arsenal.name(i) + "\n" if known else "") + "Click to look through the sights that fit on this gun")
+        self.sight.setVisible(self.sighted.isChecked())
 
     # ---- the list
     def tab_changed(self, n):
@@ -333,7 +366,7 @@ class GunsPage(QWidget):
         a, shop, job, c = self.arsenal, self.shop(), self.job, self.cfg
         raw = next((g.raw for q in self.quests.book.quests for g in q.goals if g.id == key), None) if kind == "quest" else None
         gun = a.guns[raw["item"] if raw else key]
-        best = dict(goal=self.aim.currentText(), budget=self.budget.value(), sight=SIGHTS[self.sight.currentText()] if self.sighted.isChecked() else guns.NONE,
+        best = dict(goal=self.aim.currentText(), budget=self.budget.value(), sight=self.cfg["guns_sight"] if self.sighted.isChecked() else "",
                     silenced=self.silenced.isChecked(), rounds=self.rounds.value())
         self.clear(f"Building the {html.escape(gun.name)}…")
 
@@ -459,7 +492,7 @@ class GunsPage(QWidget):
             + (", without the gun itself" if not b.base else ""))
         lines += [f"<span style='color:#e8b846'>{t}</span>" for t in b.notes]
         if self.goal[0] == "gun" and not self.sighted.isChecked():
-            lines.append("<span style='color:#92907f'>Without a sight: add the one you like. It usually costs a few points of ergonomics.</span>")
+            lines.append("<span style='color:#92907f'>Without a sight. Tick “Sight” to look through the ones that fit and pick one. It usually costs a few points of ergonomics.</span>")
         if self.goal[0] == "quest":
             raw = self.list.currentItem().data(0, Qt.UserRole + 1)[0] if self.list.currentItem() else {}
             asks = []

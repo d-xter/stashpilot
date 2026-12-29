@@ -45,7 +45,7 @@ DEFAULTS = {"mode": "PvP", "edition": "Standard", "threshold": 10000, "level": 7
             "guide_pins": {}, "guide_counts": {}, "guide_have": {},
             "hideout": {}, "hideout_skip": {}, "mark_hideout": True, "mark_quest": True,
             "trader_levels": {}, "guns_flea": False, "guns_barters": False, "guns_tab": "best", "guns_aim": "Meta",
-            "guns_optic": "Fitting sight", "guns_silenced": False, "guns_sighted": False, "guns_rounds": 0, "guns_budget": 0,
+            "guns_sight": "", "guns_silenced": False, "guns_sighted": False, "guns_rounds": 0, "guns_budget": 0,
             "loot_what": "money", "loot_docs_off": [], "loot_box": "Safe", "loot_item": "", "loot_minutes": 20,
             "loot_quests": False, "way_loot": "", "way_detour": "Some detour",
             "group": None, "group_name": "", "group_shared": True, "group_accept": True,
