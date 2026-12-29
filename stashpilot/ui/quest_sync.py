@@ -2,11 +2,10 @@
 import html
 import threading
 from datetime import datetime
-from pathlib import Path
 
 from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QFileDialog, QLabel, QMessageBox, QTreeWidget, QTreeWidgetItem,
+from PySide6.QtWidgets import (QApplication, QDialog, QDialogButtonBox, QFileDialog, QLabel, QMessageBox, QTreeWidget, QTreeWidgetItem,
                                QVBoxLayout)
 
 from ..core import gamelog, prices
@@ -100,12 +99,20 @@ class QuestSync(QObject):
                 "careful you can close the game first.\n\nSync now anyway?",
                 QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
             return
-        folder = gamelog.logs_folder(cfg["logs_folder"])
+        QApplication.setOverrideCursor(Qt.WaitCursor)       # it may have to look on every drive
+        try:
+            folder = gamelog.logs_folder(cfg["logs_folder"])
+        finally:
+            QApplication.restoreOverrideCursor()
         if folder is None:
-            chosen = QFileDialog.getExistingDirectory(parent, "Choose the Logs folder of Escape from Tarkov")
+            QMessageBox.information(
+                parent, TITLE, "StashPilot could not find Escape from Tarkov by itself.\n\nIn the next window, choose the "
+                "folder where the game is installed.\n\nSteam: right-click the game, then Manage > Browse local files.\n"
+                "Battlestate launcher: usually C:\\Battlestate Games\\Escape from Tarkov.")
+            chosen = QFileDialog.getExistingDirectory(parent, "Choose the folder of Escape from Tarkov")
             if not chosen:
                 return
-            folder = next((p for p in (Path(chosen), Path(chosen) / "Logs") if gamelog.is_logs(p)), None)
+            folder = gamelog.logs_in(chosen)
             if folder is None:
                 QMessageBox.information(parent, TITLE, "There are no Tarkov logs in that folder.")
                 return
