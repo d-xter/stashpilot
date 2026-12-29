@@ -16,7 +16,8 @@ The home screen has three sections. Paste a stash screenshot anywhere and it ope
 - **Ammo** and **Keys**: which rounds to keep, what each key opens, and which keys you no longer
   need because their quests are completed
 - **Flea deals**: items that cost less on the flea than a trader pays
-- **Hideout**: click the level of each station once, and see everything that the rest of your hideout and the
+- **Hideout**: choose your edition of the game at the top right, which sets the stash you started with. Click the
+  level of each other station once, and see everything that the rest of your hideout and the
   quests you did not complete still take. A stash scan then marks those items as “Needed for hideout” or
   “Needed for quest”, only as many as you can use
 

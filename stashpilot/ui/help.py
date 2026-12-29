@@ -13,7 +13,7 @@ RAID = ("Press <b>Enter raid</b> when you go in. In the raid, press O twice and 
 # view -> (title, what it is for, how to use it, good to know)
 HELP = {
     "home": ("StashPilot", "It tells you what your loot is worth, plans your raids and helps you build your hideout and guns.", [
-        "Set your <b>mode</b> and <b>level</b> at the top right. PvP, PvE and Seasonal each keep their own prices and progress.",
+        "Set your <b>mode</b>, <b>level</b> and <b>edition</b> of the game at the top right. PvP, PvE and Seasonal each keep their own prices and progress.",
         "Pick a section, or one of the tools listed on it.",
         "Paste a stash screenshot anywhere with <b>Ctrl+V</b>, and it opens in Stash.",
         "Get your quests in once: Quests, Quest Guide, <b>Sync quests</b>. Much of the app gets better with them."], [
@@ -50,10 +50,12 @@ HELP = {
         "These prices are minutes to hours old. Good deals are often gone, but they tend to come back.",
         "Keys, armor and meds are left out: a cheap one is usually worn. You can switch them on."]),
     "hideout": ("Hideout", "Keeps track of everything that your hideout and your quests still need.", [
+        "Choose your <b>edition</b> of the game at the top right. The stash that came with it is set for you.",
         "Click the level that each station has now. What it cannot be built without is set along with it.",
         "The list shows all items that are still needed: how many, for what, and whether they must be found in raid.",
         "Scan your stash after that: those items get “Needed for hideout” or “Needed for quest”, as many as you can use."], [
         "Quests count from the moment you synced them, also the ones that come later.",
+        "What came with your edition needs no other stations, so you can have a level 4 stash and the rest at level 1.",
         "Untick a station that you do not want to build.",
         "A scan cannot see whether an item was found in raid. The note in the list tells when it has to be.",
         "Quests that take nearly anything, like any food, are in this list but do not mark every item in your stash."]),

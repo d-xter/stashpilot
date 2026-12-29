@@ -10,6 +10,15 @@ BROAD = 12          # "any food" asks for more kinds than this: no reason to kee
 TTL = 24 * 3600
 
 
+# what the editions of the game start with: short name -> (full name, {station: level})
+EDITIONS = {
+    "Standard": ("Standard Edition", {"stash": 1}),
+    "Left Behind": ("Left Behind Edition", {"stash": 2}),
+    "Prepare": ("Prepare for Escape Edition", {"stash": 3}),
+    "EOD": ("Edge of Darkness Limited Edition", {"stash": 4}),
+    "Unheard": ("The Unheard Edition", {"stash": 4, "cultist-circle": 1})}
+
+
 @dataclass
 class Use:
     kind: str       # HIDEOUT or QUEST
@@ -53,13 +62,19 @@ class Hideout:
                 [[f"{people.get(r['trader'], '?')} loyalty {r['value']}" for r in l.get("traderRequirements") or []
                   if r.get("requirementType") == "level"] for l in levels])
 
-    def raised(self, levels, station, level):
-        """Your levels after building this one. What it needs must be there too, so that goes up with it."""
+    def given(self, edition):
+        """What you have without building it. -> {station id: level}"""
+        start = EDITIONS.get(edition, EDITIONS["Standard"])[1]
+        return {s.id: min(start[s.slug], s.top) for s in self.stations.values() if s.slug in start}
+
+    def raised(self, levels, station, level, given={}):
+        """Your levels after building this one. What it needs must be there too, so that goes up with it.
+        given: levels that came with your edition, those needed nothing"""
         out, todo = dict(levels), [(station, level)]
         out[station] = level
         while todo:
             at, high = todo.pop()
-            for before in self.stations[at].before[:high]:
+            for before in self.stations[at].before[given.get(at, 0):high]:
                 for other, least in before:
                     if other in self.stations and out.get(other, 0) < least:
                         out[other] = least

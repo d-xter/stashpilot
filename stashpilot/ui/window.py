@@ -33,7 +33,7 @@ from .tour import Step, Tour
 from ..core.prices import MODES, TTL, Market, age, downloaded
 
 SETTINGS = ROOT / "settings.json"
-DEFAULTS = {"mode": "PvP", "threshold": 10000, "level": 79, "skip_wishlist": True, "dogtags": True, "view": "home", "last": {},
+DEFAULTS = {"mode": "PvP", "edition": "Standard", "threshold": 10000, "level": 79, "skip_wishlist": True, "dogtags": True, "view": "home", "last": {},
             "keep": [], "ammo_damage": 0, "ammo_pen": 40, "ammo_both": True, "ammo_flesh": False,
             "quests_open": True, "quests_show": "open",
             "quests_active": {}, "quests_steps": {}, "map_ticks": {}, "quests_done": {}, "quests_off": {}, "raid": None, "shots_folder": "", "use_transits": False,
@@ -197,6 +197,11 @@ class Window(QMainWindow):
         self.threshold = QSpinBox(maximum=10_000_000, singleStep=1000, groupSeparatorShown=True,
                                   suffix=" ₽", value=self.cfg["threshold"])
         self.level = QSpinBox(minimum=1, maximum=79, value=self.cfg["level"])
+        self.edition = QComboBox()
+        for n, (name, (full, _)) in enumerate(needs.EDITIONS.items()):
+            self.edition.addItem(name)
+            self.edition.setItemData(n, full, Qt.ToolTipRole)
+        self.edition.setCurrentText(self.cfg["edition"])
         self.wish = QCheckBox("Keep wishlisted", checked=self.cfg["skip_wishlist"])
         self.wish.setToolTip("Keep the items that have a blue frame in the game")
         self.tags = QCheckBox("Dogtags", checked=self.cfg["dogtags"])
@@ -347,6 +352,7 @@ class Window(QMainWindow):
         self.mode.currentTextChanged.connect(self.mode_changed)
         self.threshold.valueChanged.connect(self.refresh)
         self.level.valueChanged.connect(self.refresh)
+        self.edition.currentTextChanged.connect(self.edition_changed)
         self.wish.toggled.connect(self.refresh)
         self.tags.toggled.connect(self.refresh)
         self.views.idClicked.connect(lambda n: self.go(list(VIEWS)[n]))
@@ -379,9 +385,9 @@ class Window(QMainWindow):
         return [
             Step("home", "Welcome to StashPilot", "It tells you what your loot is worth and plans your raids around your "
                  "quests. Here is a quick look around."),
-            Step("home", "First, your mode and level", "Set these to match your character. You can do it right now. PvP, PvE "
-                 "and Seasonal each have their own prices and quests.",
-                 lambda: [*self.mode_labels, self.mode, self.level], live=True),
+            Step("home", "First, your mode, level and edition", "Set these to match your character. You can do it right now. PvP, PvE "
+                 "and Seasonal each have their own prices and quests. The edition tells which stash you start with.",
+                 lambda: [*self.mode_labels, self.mode, self.level, self.edition], live=True),
             Step(self.scan_view, "Scan your stash", "In the game, open your stash and press <b>Win+Shift+S</b> to take a "
                  "screenshot. Then press <b>Ctrl+V</b> here, and every item gets its price.", lambda: [self.pages]),
             Step(self.scan_view, "One screenshot, many answers", "Switch between these tabs to see what to sell to a trader "
@@ -400,6 +406,11 @@ class Window(QMainWindow):
     def first_tour(self):
         if not self.cfg["tour_seen"]:
             self.start_tour()
+
+    def edition_changed(self, name):
+        self.cfg["edition"] = name
+        self.hideout.edition_changed()
+        self.refresh()
 
     def close_help(self):
         self.help.hide()
@@ -431,7 +442,7 @@ class Window(QMainWindow):
         top = QFrame(objectName="header")
         top.setStyleSheet(theme.HEADER)
         row = QHBoxLayout(top)
-        row.setContentsMargins(10, 0, 14, 0)
+        row.setContentsMargins(8, 0, 10, 0)
         row.setSpacing(2)
         self.to_home = theme.deck(QPushButton("Home"), "home")
         self.to_home.setToolTip("Back to the home screen (Alt+Home)")
@@ -457,10 +468,16 @@ class Window(QMainWindow):
         self.how = HelpButton()
         row.addWidget(self.how)
         row.addSpacing(8)
-        self.mode_labels = [QLabel("Mode "), QLabel("   My level ")]
-        for label, w in zip(self.mode_labels, (self.mode, self.level)):
-            row.addWidget(label)
-            row.addWidget(w)
+        self.mode_labels = [QLabel("Mode"), QLabel("My level"), QLabel("Edition")]
+        for label, w in zip(self.mode_labels, (self.mode, self.level, self.edition)):
+            label.setStyleSheet("font-size: 10px")
+            field = QVBoxLayout()               # the name above it: there is no room beside it
+            field.setContentsMargins(4, 3, 0, 5)
+            field.setSpacing(0)
+            field.addWidget(label)
+            field.addWidget(w)
+            row.addLayout(field)
+        self.edition.setToolTip("The edition of the game you bought. It decides which stash you start with in the hideout.")
         self.mode.setToolTip("Prices and quest progress are kept apart for each of these")
         top.setFixedHeight(52)
         return top

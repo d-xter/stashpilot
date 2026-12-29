@@ -47,8 +47,8 @@ class StationRow(QFrame):
         self.group.idClicked.connect(lambda n: self.picked.emit(station.id, n))
         self.want.clicked.connect(lambda on: self.wanted.emit(station.id, on))
 
-    def show_level(self, level, want, tips):
-        """tips: what each level takes, as text"""
+    def show_level(self, level, want, tips, given=0):
+        """tips: what each level takes, as text. given: the level that came with your edition"""
         level = min(level, self.station.top)
         self.group.button(level).setChecked(True)
         full = level == self.station.top
@@ -57,7 +57,9 @@ class StationRow(QFrame):
         color = "#6ed278" if full else "#e4e1d4" if want else "#777"
         self.name.setText(f"<span style='color:{color}'>{html.escape(self.station.name)}{'  ✓' if full else ''}</span>")
         for n, tip in enumerate(tips, 1):
-            self.group.button(n).setToolTip(tip)
+            self.group.button(n).setToolTip(tip if n > given else "Comes with your edition of the game")
+        for n in range(self.station.top + 1):
+            self.group.button(n).setVisible(n >= given)
 
 
 class HideoutPage(QWidget):
@@ -164,9 +166,18 @@ class HideoutPage(QWidget):
         self.show_levels()
         self.changed.emit()
 
+    def given(self):
+        """What came with your edition of the game. -> {station id: level}"""
+        return self.hideout.given(self.cfg["edition"]) if self.hideout else {}
+
     def levels(self):
         """{station id: level}, or None as long as you did not say anything"""
-        return self.cfg["hideout"].get(self.mode)
+        mine = self.cfg["hideout"].get(self.mode)
+        return None if mine is None else mine | {i: max(n, mine.get(i, 0)) for i, n in self.given().items()}
+
+    def edition_changed(self):
+        self.show_levels()
+        self.changed.emit()
 
     def skipped(self):
         saved = self.cfg["hideout_skip"].get(self.mode)
@@ -174,14 +185,16 @@ class HideoutPage(QWidget):
             s.id for s in self.hideout.stations.values() if s.slug in SEASONAL] if self.hideout else []
 
     def set_levels(self, levels):
-        self.cfg["hideout"][self.mode] = levels
+        # without what your edition gives, so that you can still change the edition
+        old, given = self.cfg["hideout"].get(self.mode) or {}, self.given()
+        self.cfg["hideout"][self.mode] = {i: n for i, n in levels.items() if n > given.get(i, 0) or old.get(i) == n}
         self.save()
         self.show_levels()
         self.changed.emit()
 
     def pick(self, station, level):
-        old = self.levels() or {}
-        new = self.hideout.raised(old, station, level)
+        old = self.levels() or self.given()
+        new = self.hideout.raised(old, station, level, self.given())
         also = [f"{self.hideout.stations[i].name} {n}" for i, n in new.items() if i != station and n != old.get(i, 0)]
         self.set_levels(new)
         self.status(f"{self.hideout.stations[station].name}: level {level}." + (
@@ -212,9 +225,9 @@ class HideoutPage(QWidget):
     def show_levels(self):
         if not self.hideout:
             return
-        levels, skip = self.levels(), self.skipped()
+        levels, skip, given = self.levels(), self.skipped(), self.given()
         self.none.setVisible(levels is None)
-        built = sum(min((levels or {}).get(s.id, 0), s.top) for s in self.hideout.stations.values())
+        built = sum(min((levels or given).get(s.id, 0), s.top) for s in self.hideout.stations.values())
         self.title.setText(
             "<span style='font-size: 17px'><b>Your hideout</b></span><br>" + (
                 "Click the level that each station has now. Until then nothing is marked as needed for it."
@@ -227,7 +240,7 @@ class HideoutPage(QWidget):
                 lines = [f"{count:,}× {self.name([i])}{' (found in raid)' if fir else ''}" for i, count, fir in s.levels[n]]
                 lines += [f"{self.hideout.stations[i].name} level {k}" for i, k in s.before[n] if i in self.hideout.stations]
                 tips.append(f"{s.name} level {n + 1}\n" + "\n".join(lines + s.others[n]))
-            self.rows[s.id].show_level((levels or {}).get(s.id, 0), s.id not in skip, tips)
+            self.rows[s.id].show_level((levels or given).get(s.id, 0), s.id not in skip, tips, given.get(s.id, 0))
         self.fill()
 
     def name(self, ids):
