@@ -11,7 +11,7 @@ and, when you press “Sync quests”, the log files that the game writes. It do
 A short tutorial plays the first time. “Help” at the top of every page explains that page, and on
 the home screen it can play the tutorial again.
 
-The home screen has three sections. Paste a stash screenshot anywhere and it opens in Stash.
+The home screen has two sections, Stash and Map. Paste a stash screenshot anywhere and it opens in Stash.
 
 **Stash**
 
@@ -24,7 +24,7 @@ The home screen has three sections. Paste a stash screenshot anywhere and it ope
   quests you did not complete still take. A stash scan then marks those items as “Needed for hideout” or
   “Needed for quest”, only as many as you can use
 
-**Quests**
+**Map**
 
 - **Maps**: tick your quests, get a route with things to bring, and follow a raid step by step.
   In a raid, press O twice and Print Screen, then click Raid screenshot. It takes your newest Tarkov screenshot
@@ -50,7 +50,7 @@ The home screen has three sections. Paste a stash screenshot anywhere and it ope
 - **Sync quests** (a button at the top of every page): gets started, completed and failed quests from the game's logs,
   leaves out everything from before a reset, and shows the changes before saving them
 
-**Looting**
+**Map, planned around loot** (choose it above the maps)
 
 - **Loot routes**: say what you want (the most valuable loot, what your hideout and quests need, one kind of
   container or one item) and how much time you have. Each map shows what it gives, and opening one plans the

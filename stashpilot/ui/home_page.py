@@ -26,14 +26,13 @@ SECTIONS = {
         "keys": ("Keys", "What each key opens"),
         "flips": ("Flea deals", "Buy on the flea, sell to a trader"),
         "hideout": ("Hideout", "What you still need")}),
-    "quests": Section("Quests", "Plan your raids around the quests you have", {
+    "quests": Section("Map", "Plan your raids around your quests or loot", {
         "maps": ("Maps", "Pick a map, get a route, follow the raid"),
+        "loot": ("Loot routes", "The best way past loot"),
+        "docs": ("Battlepass documents", "The quickest way past them"),
         "guide": ("Quest Guide", "What to do next"),
         "group": ("Group", "The quests you and your friends share"),
         "guns": ("Gun builder", "Best builds, quest guns")}),
-    "looting": Section("Looting", "Plan your raids around loot instead of quests", {
-        "loot": ("Loot routes", "The best way past loot"),
-        "docs": ("Battlepass documents", "Farm them")}),
 }
 VIEWS = {view: name for s in SECTIONS.values() for view, (name, _) in s.tools.items()}
 
@@ -243,9 +242,6 @@ class HomePage(QWidget):
             self.cards[key].next = name
         self.cards["stash"].set_note("Ctrl+V to scan a screenshot" if items is None
                                      else f"{items} item{'s' * (items != 1)} in the last screenshot")
-        looting = raid and raid.get("aim", "quests") != "quests"
-        self.cards["looting"].set_note(f"In raid: {raid['place']}" if looting else "", alert=bool(looting))
-        raid = None if looting else raid
         card = self.cards["quests"]
         if raid:
             card.set_note(f"In raid: {raid['place']}", alert=True)

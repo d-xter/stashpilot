@@ -23,7 +23,7 @@ from .map_view import Drawing, MapView
 from ..core.guide import DETOUR, PACES
 from ..core.loot import DOCS as DOCUMENTS, MARK, MONEY, NEEDED, Aim, LootBook
 from ..core.planner import Plan, Stop
-from .loot_panel import DETOURS, LOOT, QUESTS, LootPanel, OnTheWay, wanted
+from .loot_panel import DETOURS, DOCS, LOOT, QUESTS, LootPanel, OnTheWay, wanted
 from .motion import Button, Hover, Parts, Switch, mix, tool, veil
 from .quest_panels import PlanPanel, QuestPanel
 from .raid_panels import LeaveDialog, RaidList, StepCard
@@ -334,6 +334,7 @@ class MapsPage(QWidget):
     planned = Signal(int, object, str)      # job, Plan, error
     shot_read = Signal(object, object, str)     # the raid it was for, [Shot], error
     got_loot = Signal(object, object, str)      # the QuestBook it is for, LootBook, error
+    aimed = Signal(str)                         # you want to plan around something else: QUESTS, LOOT or DOCS
     recommended = Signal(int, object, str)      # job, Raid or None, error
     ranked = Signal(int, object)                # job, {map: (text, whether it is the best)}
 
@@ -368,6 +369,9 @@ class MapsPage(QWidget):
         self.parts.choose("route")
         self.parts.picked.connect(self.show_part)
         self.back = deck(Button("All maps"), "back")
+        self.goals = Parts({QUESTS: "Quests", LOOT: "Loot", DOCS: "Battlepass documents"})
+        self.goals.setToolTip("What the route is for")
+        self.goals.picked.connect(self.aimed)
         self.toggle = deck(Button("Quest list", checkable=True, checked=cfg["quests_open"]), "quests")
         self.best = look(deck(Button("Select recommended"), "priority", dark=True), "main")
         self.best.setToolTip("Switches on what you can really get done here in one raid,\n"
@@ -435,6 +439,8 @@ class MapsPage(QWidget):
         self.hint.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)     # never makes the window wider
         top = QHBoxLayout()
         top.addWidget(self.back)
+        top.addWidget(self.goals)
+        top.addSpacing(6)
         top.addWidget(self.hint, 1)
         top.addWidget(self.undo_step)
         top.addWidget(self.onward)
@@ -622,6 +628,8 @@ class MapsPage(QWidget):
             if old:
                 old.lift()
         self.back.setVisible(opened)
+        self.goals.choose(self.aim)
+        self.goals.setVisible(not self.now())
         self.hint.setText(f"<b style='font-size: 17px'>{self.place}</b>&nbsp;&nbsp; " + (
                               "<span style='color:#f5c542'>Where did you spawn? Click the nearest blue ?</span>" + (
                                   " Your extracts are set." if self.exits else "")
@@ -631,8 +639,8 @@ class MapsPage(QWidget):
                               "In the game: O twice, then the screenshot key. Then “Raid screenshot”."
                               if self.in_raid_here() and not (self.start and self.exits) else
                               "Click a step, your spawn, an exit or a transit. Right-click resets.")
-                          if opened else "<b>Pick a map</b> to see your route. Yellow shows how many of your quests are there."
-                          if self.aim == QUESTS else "<b>Choose what you want</b> on the right, then pick a map for the route.")
+                          if opened else "<b>Pick a map</b> to see your route"
+                          if self.aim == QUESTS else "<b>Choose what you want</b> on the right, then pick a map")
         looting = self.aim != QUESTS
         self.toggle.setVisible(not opened and not looting)
         self.way.setVisible(not looting)

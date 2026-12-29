@@ -54,7 +54,7 @@ DEFAULTS = {"mode": "PvP", "edition": "Standard", "threshold": 10000, "level": 7
             "loot_quests": False, "way_loot": "", "way_detour": "Some detour",
             "group": None, "group_name": "", "group_shared": True, "group_accept": True,
             "tour_seen": False, "notice_seen": False, "profile_set": False, "update_asked": ""}
-MAP_VIEWS = {"maps": "quests", "loot": "loot", "docs": "docs"}      # one page, for different things
+MAP_VIEWS = {"maps": "quests", "loot": "loot", "docs": "docs"}      # one page and one tab, for different things
 PAGES = ("home", *MAP_VIEWS, "flips", "hideout", "guide", "group", "guns")     # views that do not show the screenshot
 LABELS = {"trader": "Sell to trader", "noprice": "No flea price", "later": "Keep for flea", "flea": "Flea", "none": "Can't sell", "keep": "Keep",
           "hideout": "Needed for hideout", "quest": "Needed for quest",
@@ -178,6 +178,7 @@ class Window(QMainWindow):
         if self.cfg["view"] in VIEWS:           # closed there
             last[section_of(self.cfg["view"])] = self.cfg["view"]
         self.cfg.update(view="home", last=last)
+        self.map_view = last.get("quests") if last.get("quests") in MAP_VIEWS else "maps"
         self.scan_view = last.get("stash", "trader")    # the one to show a new screenshot in
         if self.scan_view in PAGES:
             self.scan_view = "trader"
@@ -331,6 +332,7 @@ class Window(QMainWindow):
         self.planner.wanted.connect(self.open_raid)
         self.maps.recommender, self.maps.chose = self.planner.recommend, self.quests_chosen
         self.maps.quests.changed.connect(lambda: self.cfg["view"] in ("trader", "flea", "keys", "hideout", "guns") and self.refresh())  # loaded
+        self.maps.aimed.connect(lambda aim: self.go(next(v for v, a in MAP_VIEWS.items() if a == aim)))
         self.planner.quests_wanted.connect(lambda: self.go_to_maps(None))
         self.group = Group(self.cfg, self.save_settings, self.maps.quests)
         self.maps.friends, self.maps.give = self.group.with_quest, self.group.give
@@ -373,7 +375,7 @@ class Window(QMainWindow):
         self.edition.currentTextChanged.connect(self.edition_changed)
         self.wish.toggled.connect(self.refresh)
         self.tags.toggled.connect(self.refresh)
-        self.views.idClicked.connect(lambda n: self.go(list(VIEWS)[n]))
+        self.views.idClicked.connect(self.tab_clicked)
         self.both.currentIndexChanged.connect(self.refresh)
         self.flesh.toggled.connect(self.refresh)
         self.later = QTimer(self, singleShot=True, interval=40)     # keeps dragging smooth
@@ -543,19 +545,26 @@ class Window(QMainWindow):
         self.name.setVisible(section is not None)
         self.name.setText(SECTIONS[section].name.upper() if section else "")
         tabs = list(zip(self.views.buttons(), VIEWS))
+        here = "maps" if view in MAP_VIEWS else view
+        mine = lambda key: section_of(key) == section and (key == "maps" or key not in MAP_VIEWS)
         for b, key in tabs:                 # hidden first: all tabs together would make a small window wider
-            if section_of(key) != section:
+            if not mine(key):
                 b.hide()
         for b, key in tabs:
-            if section_of(key) == section:
+            if mine(key):
                 b.show()
-            if key == view:
+            if key == here:
                 b.setChecked(True)
         self.scan_bar.setVisible(view not in PAGES and self.img is not None)
         self.rules.setVisible(view != "keys")
         self.flea_rule.setVisible(view != "ammo")
         edge = 0 if view == "home" else 9
         self.inside.layout().setContentsMargins(edge, edge, edge, 0 if view == "home" else 4)
+
+    def tab_clicked(self, n):
+        """The Maps tab goes on with what you planned around: quests, loot or documents."""
+        view = list(VIEWS)[n]
+        self.go(self.map_view if view == "maps" else view)
 
     def go(self, view):
         """Opens a view, or "home"."""
@@ -567,6 +576,8 @@ class Window(QMainWindow):
         if view != self.cfg["view"]:
             self.close_help()               # it was about the other page
         self.cfg["view"] = view
+        if view in MAP_VIEWS:
+            self.map_view = view
         self.arrange()
         self.refresh()
         if old:

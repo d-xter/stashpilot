@@ -1,4 +1,4 @@
-"""What to loot: the choices beside the map in the Looting section, and the loot stops that a quest route takes along."""
+"""What to loot: the choices beside the map when you plan around loot, and the loot stops that a quest route takes along."""
 from PySide6.QtCore import QStringListModel, Qt, Signal
 from PySide6.QtWidgets import (QComboBox, QCompleter, QHBoxLayout, QLabel, QLineEdit, QSpinBox, QVBoxLayout,
                                QWidget)
@@ -11,7 +11,7 @@ WHAT = {"The most valuable loot": loot.MONEY, "What my hideout and quests need":
         "One kind of container": loot.BOX, "One item": loot.ITEM}
 ON_THE_WAY = {"No loot": "", "Valuable loot": loot.MONEY, "What I need": loot.NEEDED, "Battlepass documents": loot.DOCS}
 DETOURS = {"Small detour": 3, "Some detour": 7, "Big detour": 15}      # minutes it may cost
-QUESTS, LOOT, DOCS = "quests", "loot", "docs"           # what the map page is for: the tab you opened it with
+QUESTS, LOOT, DOCS = "quests", "loot", "docs"           # what the map page is for: chosen above the maps
 
 
 class LootPanel(QWidget):

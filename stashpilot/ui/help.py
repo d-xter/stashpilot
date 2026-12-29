@@ -64,6 +64,7 @@ HELP = {
         "A scan cannot see whether an item was found in raid. The note in the list tells when it has to be.",
         "Quests that take nearly anything, like any food, are in this list but do not mark every item in your stash."]),
     "maps": ("Maps", "Plans a route past the quests you have on a map, and follows the raid with you.", [
+        "Choose at the top what the route is for: your <b>quests</b>, <b>loot</b> or <b>Battlepass documents</b>.",
         "Tick the quests you have, or press <b>Sync quests</b>, and open a map.",
         "On the right: <b>Route</b> has the steps in the best order, <b>Bring</b> what to take with you. Under <b>Quests</b> you untick the ones that you are not doing now, or press <b>Select recommended</b> for what you can really get done in one raid.",
         "Click your spawn, or an exit where you want to end. Right-click takes that back.", RAID,
