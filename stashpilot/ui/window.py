@@ -320,6 +320,7 @@ class Window(QMainWindow):
         self.maps.friends, self.maps.give = self.group.with_quest, self.group.give
         self.maps.waiting, self.maps.for_all = self.group.waiting, self.group.given
         self.maps.players = self.group.players
+        self.maps.shared, self.maps.meeting = self.group.shared, self.group.meeting
         self.maps.mine.died.connect(self.group.set_dead)
         self.group.news.connect(self.status)
         self.group.marked.connect(self.step_marked)

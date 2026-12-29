@@ -73,9 +73,15 @@ def check(s):
         if isinstance(v, list) else []
     gave = [[word(g[0], 80), g[1] is True, when(g[2]), words(g[3])] for g in marks(s.get("gave"), 4)]
     dead = [[word(g[0], 40), g[1] is True, when(g[2])] for g in marks(s.get("dead"), 3)]
+    spot = s.get("start")
+    spot = [float(v) for v in spot] if isinstance(spot, list) and len(spot) == 3 and all(
+        isinstance(v, (int, float)) and abs(v) < 1e5 for v in spot) else []
+    exits = s.get("exits") if isinstance(s.get("exits"), dict) else {}
     kicked = [[word(g[0], 40), when(g[1])] for g in marks(s.get("kicked"), 2)]
     out = dict(kicked=kicked, id=word(s.get("id"), 40), name=word(s.get("name"), 20).strip() or "?", mode=word(s.get("mode"), 20),
                active=words(s.get("active")), steps=words(s.get("steps")), raid=word(s.get("raid"), 40),
+               off=words(s.get("off")), skip=words(s.get("skip")), start=spot,
+               exits={word(name, 60): sure is True for name, sure in list(exits.items())[:20]},
                gave=gave, dead=dead, since=when(s.get("since")), joined=when(s.get("joined")), time=when(s.get("time")), bye=s.get("bye") is True)
     return out if out["id"] and out["time"] else None
 

@@ -228,7 +228,7 @@ class Stop:
 class Plan:
     stops: list = field(default_factory=list)
     bring: list = field(default_factory=list)       # [(text, ids of which one is enough, quests)]
-    anywhere: list = field(default_factory=list)    # [(quest, text)]
+    anywhere: list = field(default_factory=list)    # [(quest, text, goal id)]
     hand_in: list = field(default_factory=list)     # [(quest, text)]
     end: tuple | None = None                        # (name, spot)
     wants: list = field(default_factory=list)       # [(quest, map)] that ask for the transit to that map
@@ -563,7 +563,7 @@ class QuestBook:
                         found.get(o.get("questItem"), [])) if kind == "plantQuestItem" else []))
                 else:
                     unknown = kind not in ("shoot", "findItem", "extract", "other")
-                    out.anywhere.append((q.name, g.text + (" – exact place not known" if unknown else "")))
+                    out.anywhere.append((q.name, g.text + (" – exact place not known" if unknown else ""), g.id))
             if open_here:
                 for m, ids in q.keys:
                     if ids and m in here.ids and not any(
@@ -572,7 +572,7 @@ class QuestBook:
 
         out.bring = [(text + (f" ×{n}" if (n := sum(counts.values())) > 1 else ""), ids, quests)
                      for text, ids, quests, counts in bring.values()]
-        out.needs, out.todo = bring, list(dict.fromkeys([n["q"] for n in nodes] + [q for q, _ in out.anywhere]))
+        out.needs, out.todo = bring, list(dict.fromkeys([n["q"] for n in nodes] + [q for q, *_ in out.anywhere]))
         if not route:
             return out
         mine = bool(have) and any(e[0] in have for e in here.exits if transits or not e[0].startswith("Transit to "))

@@ -1,5 +1,6 @@
 """The Group page: up to five players, and the quests they have together."""
 import html
+import math
 import secrets
 import threading
 import time
@@ -18,7 +19,9 @@ from .theme import DIM, GOLD, deck, font
 GREEN = QColor(110, 210, 120)
 QUIET, SLOW, MANY = 4000, 300_000, 120      # ms to wait before sending | the same after this many messages in a day
 GIVEN = 3 * 24 * 3600        # seconds that a step marked for everyone is passed on to those who were away
+NEAR = 60                   # metres between players who spawned together
 DEAD = 3600                 # seconds that a player stays dead at most: no raid takes longer
+TOGETHER = 30 * 60          # seconds between the starts of two players who are in the same raid
 AGAIN = 9 * 3600            # the relay forgets after 12 hours, so say everything again before that
 BUTTON = ("QPushButton {font-weight: bold; padding: 6px 16px; background: #333; color: #ccc; border: 1px solid #555;"
           " border-radius: 5px} QPushButton:hover {background: #444} QPushButton:disabled {color: #666}")
@@ -41,6 +44,7 @@ class Group(QObject):
         super().__init__()
         self.cfg, self.save, self.quests = cfg, save, quests
         self.listener, self.online, self.last, self.busy = None, False, None, False
+        self.kin = None, {}                 # the QuestBook it is of, {quest id: (quest, all versions of it)}
         self.trouble = ""                   # why there is no connection
         self.last_time, self.today = 0, (0, 0)      # when we sent | (day, messages sent on it)
         self.later = QTimer(self, singleShot=True)
@@ -108,9 +112,13 @@ class Group(QObject):
             mine = set(active)
             goals = {goal.id for q in book.quests if q.id in mine for goal in q.goals}
             steps = [s for s in steps if s in goals]
-        raid = self.cfg["raid"]
+        raid = self.cfg["raid"] if self.cfg["raid"] and self.cfg["raid"]["mode"] == mode else None
+        off = self.cfg["quests_off"].get(mode, {}).get(raid["place"], []) if raid else []
+        start = raid and raid.get("start")
         return dict(id=g["id"], name=self.cfg["group_name"], mode=mode, active=list(active), steps=list(steps),
-                    raid=raid["place"] if raid and raid["mode"] == mode else "", gave=g.get("gave", []),
+                    raid=raid["place"] if raid else "", off=[i for i in off if i in active], skip=list(raid.get("skip", [])) if raid else [],
+                    start=[round(v, 1) for v in (start[0], raid.get("height") or 0, start[1])] if start else [],
+                    exits=dict(raid.get("exits") or {}) if raid else {}, gave=g.get("gave", []),
                     kicked=[[who, when] for who, when in self.kicked().items()][-20:], dead=self.marks(), since=self.raid_start(), joined=g["joined"], time=time.time())
 
     @staticmethod
@@ -167,7 +175,8 @@ class Group(QObject):
     # ---- the others
     def others(self):
         g = self.now()
-        return [m for m in g["members"].values() if time.time() - m["time"] < group.GONE] if g else []
+        blank = dict(off=[], skip=[], start=[], exits={})       # what an older version does not tell
+        return [blank | m for m in g["members"].values() if time.time() - m["time"] < group.GONE] if g else []
 
     def members(self):
         """Everyone who is in, you first."""
@@ -184,6 +193,53 @@ class Group(QObject):
         ids = {q.id for q in self.quests.book.quests if plain(q.name) == plain(quest.name)} if self.quests.book else {quest.id}
         return [m["name"] for m in self.members()[1:] 
                 if m["mode"] == me["mode"] and ids & set(m["active"]) and not self.is_dead(m)]
+
+    # ---- the same raid for everyone
+    def mates(self):
+        """Those who are in this raid with you: they pressed “Enter raid” for the same map at about the same time."""
+        raid = self.cfg["raid"]
+        if not self.now() or not raid:
+            return []
+        start = self.raid_start()
+        return [m for m in self.members()[1:] if m["mode"] == raid["mode"] and m["raid"] == raid["place"]
+                and abs(m["since"] - start) < TOGETHER and not self.is_dead(m)]
+
+    def shared(self):
+        """What the others have to do in this raid. For the USEC and BEAR version of a quest it is one of the two, yours
+        if you have it. -> {goal id: names} of what is still to do, {goal ids} of what they finished"""
+        book, mates, out, did = self.quests.book, self.mates(), {}, set()
+        if not book or not mates:
+            return out, did
+        if self.kin[0] is not book:
+            by_name = {}
+            for q in book.quests:
+                by_name.setdefault((plain(q.name), len(q.goals)), []).append(q)
+            self.kin = book, {q.id: (q, some) for some in by_name.values() for q in some}
+        mine, place = self.quests.active(), self.cfg["raid"]["place"]
+        had = {i for m in mates for i in m["active"]}
+        for m in mates:
+            off, over, skip = set(m["off"]), set(m["steps"]), set(m["skip"])
+            for i in m["active"]:
+                q, some = self.kin[1].get(i, (None, []))
+                if not q or i in off or q.maps and place not in q.maps:
+                    continue
+                one = min((t for t in some if t.id in mine), key=lambda t: t.id, default=None) \
+                    or min((t for t in some if t.id in had), key=lambda t: t.id)
+                for g, same in zip(q.goals, one.goals):
+                    if g.id in over:
+                        did.add(same.id)
+                    elif g.id not in skip and m["name"] not in out.setdefault(same.id, []):
+                        out[same.id].append(m["name"])
+        return out, did - out.keys()
+
+    def meeting(self, start):
+        """One start for all who spawned together, so that everyone gets the same route.
+        start: yours (x, y, z) or None. -> (start, exits, name of the one it is from, "" for yourself)"""
+        me = self.state() if self.now() else None
+        for m in sorted([*self.mates(), *([dict(me, start=start or [])] if me else [])], key=lambda m: (m["joined"], m["id"])):
+            if m["start"] and (not start or math.dist(m["start"], start) < NEAR):
+                return tuple(m["start"]), m["exits"], "" if m["id"] == me["id"] else m["name"]
+        return start, {}, ""
 
     # ---- removing somebody
     def kicked(self):

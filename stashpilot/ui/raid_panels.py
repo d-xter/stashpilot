@@ -9,7 +9,7 @@ from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (QCheckBox, QDialog, QFrame, QHBoxLayout, QHeaderView, QLabel, QMenu, QPushButton,
                                QScrollArea, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
-GOLD, GRAY = QColor(232, 184, 70), QColor(125, 125, 125)
+GOLD, GRAY, BLUE = QColor(232, 184, 70), QColor(125, 125, 125), QColor(120, 185, 235)
 BUTTON = ("QPushButton {font-weight: bold; padding: 5px 14px; background: #333; color: #ddd; border: 1px solid #555;"
           " border-radius: 5px} QPushButton:hover {background: #444} QPushButton:disabled {color: #666}")
 
@@ -47,15 +47,17 @@ class RaidList(QWidget):
         top.addWidget(self.group, 0, Qt.AlignTop)
         box.addLayout(top)
         box.addWidget(self.tree, 1)
-        self.place, self.folded = None, {}
+        self.place, self.folded, self.theirs = None, {}, {}
         self.tree.itemChanged.connect(self.ticked)
         self.tree.itemDoubleClicked.connect(lambda i, _: i.data(0, Qt.UserRole) and self.wanted.emit(i.data(0, Qt.UserRole)))
         self.tree.itemCollapsed.connect(lambda i: self.folded.__setitem__(i.data(0, Qt.UserRole + 1), True))
         self.tree.itemExpanded.connect(lambda i: self.folded.__setitem__(i.data(0, Qt.UserRole + 1), False))
         self.tree.setExpandsOnDoubleClick(False)
 
-    def fill(self, place, quests, off, to="", friends=lambda quest: []):
-        """to: map you go on to by transit. friends: gives the names of those in your group who have a quest too"""
+    def fill(self, place, quests, off, to="", friends=lambda quest: [], theirs={}):
+        """to: map you go on to by transit. friends: gives the names of those in your group who have a quest too.
+        theirs: {quest id: names} of the quests that only the others in this raid have"""
+        self.theirs = theirs
         self.place = place
         at = self.tree.verticalScrollBar().value()
         self.tree.blockSignals(True)
@@ -73,10 +75,12 @@ class RaidList(QWidget):
             group.setFont(0, font)
             for q in part:
                 also = friends(q)
-                item = QTreeWidgetItem(group, [q.name + (f"  · with {', '.join(also)}" if also else ""), q.trader])
+                item = QTreeWidgetItem(group, [q.name + (f"  · for {', '.join(theirs[q.id])}" if q.id in theirs else
+                                                         f"  · with {', '.join(also)}" if also else ""), q.trader])
                 item.setData(0, Qt.UserRole, q.id)
                 item.setCheckState(0, Qt.Unchecked if q.id in off else Qt.Checked)
-                item.setToolTip(0, (f"Also in your group: {', '.join(also)}\n" if also else "") + "\n".join("• " + g.text for g in q.goals))
+                item.setToolTip(0, (f"You do not have this quest, {' and '.join(theirs[q.id])} does. Everyone in the raid sees the same.\n"
+                                    if q.id in theirs else f"Also in your group: {', '.join(also)}\n" if also else "") + "\n".join("• " + g.text for g in q.goals))
             group.setExpanded(not self.folded.get(name[:6], False))
         self.color()
         self.tree.blockSignals(False)
@@ -103,9 +107,10 @@ class RaidList(QWidget):
         for i in self.items():
             total += 1
             on += i.checkState(0) == Qt.Checked
-            i.setForeground(0, GOLD if i.checkState(0) == Qt.Checked else GRAY)
+            i.setForeground(0, GRAY if i.checkState(0) != Qt.Checked else BLUE if i.data(0, Qt.UserRole) in self.theirs else GOLD)
         self.title.setText("<span style='font-size: 17px'><b>This raid</b></span><br>" + (
-            f"{on} of your {total} quests switched on. Untick the ones you are not doing now." if total else
+            f"{on} of {total} quests switched on. The {len(self.theirs)} in blue are from your group. Untick what you do not want to see."
+            if self.theirs else f"{on} of your {total} quests switched on. Untick the ones you are not doing now." if total else
             "You have no quests here yet. Press “Add quests” to tick the ones you have."))
 
     def ticked(self, item, col):
@@ -129,6 +134,7 @@ class StepCard(QFrame):
     done = Signal(str, bool)            # goal id, finished
     closed = Signal()
     everyone = Signal(str)              # goal id, finished by your whole group
+    skipped = Signal(str)               # goal id, not in this raid
 
     def __init__(self, parent):
         super().__init__(parent)
@@ -157,9 +163,10 @@ class StepCard(QFrame):
         self.hide()
 
     def show_stop(self, n, count, tasks, finished, links, waiting=lambda goal: [], given=lambda goal: False,
-                  doors=()):
+                  doors=(), theirs={}, skip=False):
         """waiting: names of friends who still have to do a step. given: whether you marked it for everyone
-        doors: ways in and out of a bunker on the way there"""
+        doors: ways in and out of a bunker on the way there. theirs: {goal: names} of steps that only others need.
+        skip: whether steps can be skipped"""
         self.title.setText(f"<b style='font-size:16px;color:#e8b846'>Step {n}</b> of {count}")
         self.back.setEnabled(n > 1)
         self.next.setEnabled(n < count)
@@ -171,7 +178,8 @@ class StepCard(QFrame):
         for quest, text, floor, goal in tasks:
             e, link = html.escape, links.get(quest, "")
             name = f"<a href='{e(link)}' style='color:#8fb4d8;text-decoration:none'>{e(quest)}</a>" if link else e(quest)
-            label = QLabel(f"<b>{name}</b>{f' &nbsp;[{e(floor)}]' if floor else ''}<br>{e(text)}",
+            who = f" <span style='color:#78b9eb'>· for {e(', '.join(theirs[goal]))}</span>" if goal in theirs else ""
+            label = QLabel(f"<b>{name}</b>{who}{f' &nbsp;[{e(floor)}]' if floor else ''}<br>{e(text)}",
                            wordWrap=True, openExternalLinks=True)
             tick = QCheckBox("Done", checked=goal in finished)
             tick.setFocusPolicy(Qt.NoFocus)
@@ -180,6 +188,13 @@ class StepCard(QFrame):
             row.addWidget(label, 1)
             side = QVBoxLayout()
             side.addWidget(tick, 0, Qt.AlignRight)
+            if skip and goal not in finished:
+                no = QPushButton("Skip")
+                no.setFocusPolicy(Qt.NoFocus)
+                no.setToolTip("Leaves this step out of this raid only. It is not marked as done, and you can bring it back "
+                              "at the end of the plan.")
+                no.clicked.connect(lambda _=False, goal=goal: self.skipped.emit(goal))
+                side.addWidget(no)
             names = waiting(goal)
             if names or given(goal):
                 both = QPushButton("Marked for everyone" if given(goal) else "Done for everyone", enabled=not given(goal))

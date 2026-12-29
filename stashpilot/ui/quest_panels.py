@@ -2,8 +2,9 @@
 import html
 import re
 import threading
+from urllib.parse import quote
 
-from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtCore import Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QBrush, QColor, QDesktopServices
 from PySide6.QtWidgets import (QComboBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QPushButton, QTextBrowser,
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
@@ -291,6 +292,7 @@ class PlanPanel(QTextBrowser):
     """What to bring and where to go, as text."""
     stop_clicked = Signal(int)
     trip_clicked = Signal(str, str)         # "trip": plan going on to this map, "leg": look at it
+    skip_clicked = Signal(str, bool)        # goal id, skip it in this raid or bring it back
 
     def __init__(self):
         super().__init__()
@@ -302,11 +304,15 @@ class PlanPanel(QTextBrowser):
             QDesktopServices.openUrl(url)       # the quest's wiki page
         elif url.scheme() in ("trip", "leg"):
             self.trip_clicked.emit(url.scheme(), url.path())
+        elif url.scheme() in ("skip", "back"):
+            self.skip_clicked.emit(url.path(QUrl.FullyDecoded), url.scheme() == "skip")
         else:
             self.stop_clicked.emit(int(url.fragment()))
 
-    def show_plan(self, plan, owned, started, failed="", above="", below="", note=" in your last screenshot"):
-        """owned: ids of items in the last screenshot. above, below: more text around the plan"""
+    def show_plan(self, plan, owned, started, failed="", above="", below="", note=" in your last screenshot",
+                  theirs={}, skip=False):
+        """owned: ids of items in the last screenshot. above, below: more text around the plan
+        theirs: {goal: names} of steps that only others in the raid need. skip: whether steps can be skipped"""
         if failed:
             self.setHtml("<b>Could not make a plan</b><br>" + html.escape(failed))
             return
@@ -321,6 +327,7 @@ class PlanPanel(QTextBrowser):
             link = plan.links.get(name, "")
             return f"<a style='color:#8fb4d8;text-decoration:none' href='{e(link)}'>{e(name)}</a>" \
                 if link.startswith("https://") else small(e(name))
+        who = lambda goal: f" <span style='color:#78b9eb'>for {e(', '.join(theirs[goal]))}</span>" if goal in theirs else ""
         out = []
         if plan.bring:
             out.append("<h3>Bring</h3>")
@@ -334,8 +341,8 @@ class PlanPanel(QTextBrowser):
             if started:
                 out.append("<p style='margin:3px 0'>From your spawn</p>")
             for n, s in enumerate(plan.stops, 1):
-                lines = "<br>".join(f"{e(text)}{f' <b>[{e(floor)}]</b>' if floor else ''} {quest(q)}"
-                                    for q, text, floor, _ in s.tasks)
+                lines = "<br>".join(f"{e(text)}{f' <b>[{e(floor)}]</b>' if floor else ''} {quest(q)}{who(goal)}"
+                                    for q, text, floor, goal in s.tasks)
                 if n in plan.legs:
                     out.append(f"<p style='margin:3px 0'>{way_text(plan.legs[n])}</p>")
                 out.append(f"<table cellspacing=0 cellpadding=3><tr><td valign=top><a href='#{n}' style='"
@@ -350,7 +357,9 @@ class PlanPanel(QTextBrowser):
         for title, rows in (("Anywhere on the map", plan.anywhere), ("Items to hand in", plan.hand_in)):
             if rows:
                 out.append(f"<h3>{title}</h3>" + "".join(
-                    f"<p style='margin:3px 0'>• {e(text)} {quest(q)}</p>" for q, text in rows))
+                    f"<p style='margin:3px 0'>• {e(text)} {quest(q)}" + "".join(
+                        who(goal) + (f" &nbsp;<a style='color:#e8b846' href='skip:{quote(goal, safe='')}'>Skip</a>" if skip else "")
+                        for goal in goal) + "</p>" for q, text, *goal in rows))
         at = self.verticalScrollBar().value()
         self.setHtml(above + "".join(out) + below)
         self.verticalScrollBar().setValue(at)
