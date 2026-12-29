@@ -294,7 +294,7 @@ class MapsPage(QWidget):
         self.place, self.start, self.end, self.plan, self.job, self.stop = None, None, None, None, 0, 0
         self.spawn_y, self.exits, self.fresh = 0, None, False   # exits: {name: sure} from a screenshot
         self.friends = lambda quest: []     # names of those in your group who have a quest too
-        self.waiting, self.given = lambda goal: [], lambda goal: False      # see StepCard.show_stop
+        self.waiting, self.for_all = lambda goal: [], lambda goal: False      # see StepCard.show_stop
         self.players = lambda: []           # [(id, name, dead)] of your group
         self.give = lambda goal, on: None   # marks a step for the whole group, or takes that back
         self.trip = None                # (map, map you go on to by transit), also while you look at the second one
@@ -845,7 +845,7 @@ class MapsPage(QWidget):
                                 self.quests.book.places[self.place].spawns if self.asking() else ())
         if self.stop:
             self.card.show_stop(self.stop, len(self.plan.stops), self.plan.stops[self.stop - 1].tasks,
-                                self.finished(), self.plan.links, self.waiting, self.given)
+                                self.finished(), self.plan.links, self.waiting, self.for_all)
         else:
             self.card.hide()
 
@@ -878,7 +878,7 @@ class MapsPage(QWidget):
         self.step_done(goal, True)
 
     def step_done(self, goal, on):
-        if not on and self.given(goal):
+        if not on and self.for_all(goal):
             self.give(goal, False)      # it was not done after all, for nobody
         saved = self.quests.saved("quests_steps")
         lists = [saved, self.now()["done"]] if self.in_raid_here() else [saved]

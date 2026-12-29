@@ -286,7 +286,7 @@ class Window(QMainWindow):
         self.planner.quests_wanted.connect(lambda: self.go_to_maps(None))
         self.group = Group(self.cfg, self.save_settings, self.maps.quests)
         self.maps.friends, self.maps.give = self.group.with_quest, self.group.give
-        self.maps.waiting, self.maps.given = self.group.waiting, self.group.given
+        self.maps.waiting, self.maps.for_all = self.group.waiting, self.group.given
         self.maps.players = self.group.players
         self.maps.mine.died.connect(self.group.set_dead)
         self.group.news.connect(self.status)
