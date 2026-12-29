@@ -4,12 +4,13 @@ import threading
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QComboBox, QFrame, QHBoxLayout,
-                               QLabel, QLineEdit, QPushButton, QScrollArea, QTableWidget, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QComboBox, QFrame, QHBoxLayout,
+                               QLabel, QLineEdit, QScrollArea, QTableWidget, QVBoxLayout, QWidget)
 
 from ..core import needs, scan
 from ..core.guide import MONEY, ROUBLES
 from .flips_page import Cell
+from .motion import Button, Check, Switch
 from .quest_sync import SyncButton
 from .theme import GOLD, GREEN, SOFT, icon, look
 
@@ -28,7 +29,7 @@ class StationRow(QFrame):
         super().__init__(objectName="station")
         self.station = station
         self.name = QLabel()
-        self.want = QCheckBox()
+        self.want = Check()
         self.want.setToolTip("Off: do not count what this station still needs")
         row = QHBoxLayout(self)
         row.setContentsMargins(8, 3, 8, 3)
@@ -37,7 +38,7 @@ class StationRow(QFrame):
         row.addWidget(self.name, 1)
         self.group = QButtonGroup(self)
         for n in range(station.top + 1):
-            b = QPushButton(str(n), checkable=True)
+            b = Button(str(n), checkable=True)
             look(b, "level")
             b.setCursor(Qt.PointingHandCursor)
             self.group.addButton(b, n)
@@ -70,7 +71,7 @@ class HideoutPage(QWidget):
         self.status, self.cfg, self.save, self.quests, self.scanned = status, cfg, save, quests, scanned
         self.mode, self.hideout, self.market, self.rows = None, None, None, {}
         self.title = QLabel(wordWrap=True)
-        self.none = QPushButton("I have not built anything yet")
+        self.none = Button("I have not built anything yet")
         self.none.clicked.connect(lambda: self.set_levels({}))
         self.list = QVBoxLayout()
         self.list.setSpacing(3)
@@ -91,7 +92,7 @@ class HideoutPage(QWidget):
 
         self.kind = QComboBox()
         self.kind.addItems(SHOW)
-        self.soon = QCheckBox("Only for the next level and the quests I have now")
+        self.soon = Switch("Only for the next level and the quests I have now")
         self.search = QLineEdit(placeholderText="Search an item, station or quest…", clearButtonEnabled=True)
         self.search.setMaximumWidth(280)
         self.search.addAction(icon("search"), QLineEdit.LeadingPosition)

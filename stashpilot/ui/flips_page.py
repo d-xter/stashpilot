@@ -6,11 +6,12 @@ import time
 from dataclasses import dataclass
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox, QHBoxLayout, QLabel, QLineEdit,
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QHBoxLayout, QLabel, QLineEdit,
                                QSpinBox, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from ..core.prices import age
 from ..core.scan import trader_color
+from .motion import Switch
 from .theme import DIM, GOLD, GREEN, icon, paint_cell
 
 HOURS = {"3 hours": 3, "6 hours": 6, "24 hours": 24, "any time": 0}
@@ -74,10 +75,10 @@ class FlipsPage(QWidget):
         self.hours = QComboBox()
         self.hours.addItems(HOURS)
         self.hours.setCurrentText(cfg["flip_hours"])
-        self.earlier = QCheckBox("Also cheap earlier today", checked=cfg["flip_earlier"])
+        self.earlier = Switch("Also cheap earlier today", checked=cfg["flip_earlier"])
         self.earlier.setToolTip("Items that were below the trader price in the last 24 hours, but not at the last check.\n"
                                 "Cheap offers often come back, so they are worth a look.")
-        self.worn = QCheckBox("Keys, armor, guns, meds…", checked=cfg["flip_worn"])
+        self.worn = Switch("Keys, armor, guns, meds…", checked=cfg["flip_worn"])
         self.worn.setToolTip("Items that wear out or get used up. A cheap one is often damaged or nearly empty,\n"
                              "and the trader then pays less than shown here.")
         self.search = QLineEdit(placeholderText="Search…", clearButtonEnabled=True)

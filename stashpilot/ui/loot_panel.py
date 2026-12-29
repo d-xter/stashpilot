@@ -1,9 +1,10 @@
 """What to loot: the choices beside the map in the Looting section, and the loot stops that a quest route takes along."""
 from PySide6.QtCore import QStringListModel, Qt, Signal
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QCompleter, QHBoxLayout, QLabel, QLineEdit, QSpinBox, QVBoxLayout,
+from PySide6.QtWidgets import (QComboBox, QCompleter, QHBoxLayout, QLabel, QLineEdit, QSpinBox, QVBoxLayout,
                                QWidget)
 
 from ..core import loot
+from .motion import Check, Switch
 from .theme import icon, picture
 
 WHAT = {"The most valuable loot": loot.MONEY, "What my hideout and quests need": loot.NEEDED,
@@ -40,7 +41,7 @@ class LootPanel(QWidget):
         self.minutes = QSpinBox(minimum=3, maximum=60, singleStep=5, suffix=" minutes", value=cfg["loot_minutes"])
         self.minutes.setToolTip("How long the route may take, with the walking pace that you set in the Quest Guide.\n"
                                 "Fights and locked doors are not in it.")
-        self.also = QCheckBox("Do my quests of this map too", checked=cfg["loot_quests"])
+        self.also = Switch("Do my quests of this map too", checked=cfg["loot_quests"])
         self.also.setToolTip("Your quests come first, loot fills the time that is left")
         self.note = QLabel(wordWrap=True)
         time = QHBoxLayout()
@@ -96,7 +97,7 @@ class LootPanel(QWidget):
                 t.deleteLater()
             self.ticks = {}
             for kind in sorted(book.kinds):
-                t = self.ticks[kind] = QCheckBox(checked=kind not in self.cfg["loot_docs_off"])
+                t = self.ticks[kind] = Check(checked=kind not in self.cfg["loot_docs_off"])
                 t.toggled.connect(self.setting)
                 self.rows.addWidget(t)
         if book:

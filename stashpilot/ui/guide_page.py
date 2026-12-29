@@ -3,17 +3,18 @@ import html
 import math
 import threading
 
-from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtGui import QBrush, QDesktopServices
-from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QCompleter, QFormLayout, QFrame, QHBoxLayout,
-                               QHeaderView, QLabel, QMenu, QMessageBox, QPushButton, QScrollArea, QSpinBox, QSplitter,
+from PySide6.QtCore import QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import QBrush, QDesktopServices, QPainter, QPen
+from PySide6.QtWidgets import (QButtonGroup, QComboBox, QCompleter, QFormLayout, QFrame, QHBoxLayout,
+                               QHeaderView, QLabel, QMenu, QMessageBox, QScrollArea, QSpinBox, QSplitter,
                                QStackedWidget, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget, QWidgetAction)
 
 from ..core.guide import FOCUS, PACES, Guide, Options, count_of, hours_of
 from .map_view import MapView
 from ..core.planner import Plan
+from .motion import Button, Check, Hover, Slide, mix
 from .quest_panels import PlanPanel
-from .theme import DIM, GOLD, GREEN, SOFT, deck, icon, look, picture
+from .theme import BLUE, DIM, EDGE2, GOLD, GREEN, PANEL, RAISED, SOFT, SURFACE, TINT, deck, icon, look, picture
 
 BEST = "Best map"
 GROUPS = {"done": ("Finish without a raid", "Everything left can be bought or handed in right away"),
@@ -47,7 +48,7 @@ class Spin(QSpinBox):
         event.ignore()
 
 
-class RaidCard(QFrame):
+class RaidCard(Hover, QFrame):
     clicked = Signal(int)
 
     def __init__(self, n, raid):
@@ -78,9 +79,18 @@ class RaidCard(QFrame):
                           f"{small(f' &nbsp;about {minutes:.0f} min{night}')}<br>" + "<br>".join(lines))
 
     def select(self, on):
-        look(self, "chosen" if on else "card")
+        self.glide("on", on, 180)
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        on, hover = self.at("on"), self.at("hover")
+        p.setPen(QPen(mix(mix(RAISED, EDGE2, hover), BLUE, on), 1))
+        p.setBrush(mix(mix(PANEL, SURFACE, hover), TINT, on))
+        p.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), 8, 8)
 
     def mouseReleaseEvent(self, event):
+        super().mouseReleaseEvent(event)
         if event.button() == Qt.LeftButton and self.rect().contains(event.position().toPoint()):
             self.clicked.emit(self.n)
 
@@ -129,7 +139,7 @@ class GuidePage(QWidget):
         self.first = QComboBox()
         self.first.addItem(BEST)
         self.first.setToolTip("Which map to play first. The raids after it follow from that")
-        self.more = deck(QPushButton("Settings"), "settings")
+        self.more = deck(Button("Settings"), "settings")
         look(self.more, "menu")
         self.more.setMenu(self.settings_menu())
         bar = QHBoxLayout()
@@ -141,7 +151,7 @@ class GuidePage(QWidget):
                 bar.addWidget(picture(name))
                 bar.addWidget(QLabel(text))
             bar.addWidget(w)
-        self.sync = deck(QPushButton("Sync quests"), "sync")
+        self.sync = deck(Button("Sync quests"), "sync")
         self.sync.setToolTip(quests.sync.toolTip())
         self.sync.clicked.connect(quests.sync.click)
         bar.addWidget(self.sync)
@@ -149,11 +159,12 @@ class GuidePage(QWidget):
         self.tabs, self.tab_bar = QButtonGroup(self), QHBoxLayout()
         self.tab_bar.setSpacing(3)
         for n, (name, text) in enumerate((("raids", "Raids"), ("wishlist", "Priorities"), ("keys", "Items and keys"))):
-            b = deck(QPushButton(text, checkable=True, checked=n == 0), name)
+            b = deck(Button(text, checkable=True, checked=n == 0), name)
             look(b, "tab")
             self.tabs.addButton(b, n)
             self.tab_bar.addWidget(b)
         bar.addLayout(self.tab_bar)
+        self.marker = Slide(self.tabs, self)
 
         self.info = QLabel(wordWrap=True, textFormat=Qt.RichText)
         self.info.linkActivated.connect(self.link)
@@ -223,7 +234,7 @@ class GuidePage(QWidget):
         self.view.key_closed.connect(lambda: self.show_stop(0))
         self.text = PlanPanel()
         self.text.stop_clicked.connect(self.show_stop)
-        self.open_map = QPushButton("Open this raid in Maps")
+        self.open_map = Button("Open this raid in Maps")
         self.open_map.setToolTip("Opens the map with only the quests of this raid switched on.\n"
                                  "There you can choose your spawn and exit, and enter the raid.")
         look(self.open_map, "main")
@@ -246,14 +257,15 @@ class GuidePage(QWidget):
     def priority_page(self):
         self.tree = table("Quest", "Worth", "Later quests", "In raid", "Map", "Why",
                           widths=(400, 110, 95, 70, 230))
+        self.tree.setProperty("selects", True)          # a click chooses it for the buttons above
         self.tree.setContextMenuPolicy(Qt.CustomContextMenu)
         self.tree.customContextMenuRequested.connect(self.tree_menu)
         self.tree.itemExpanded.connect(self.expanded)
         self.tree.itemCollapsed.connect(lambda i: self.opened.discard(i.data(0, Qt.UserRole)))
         self.tree.itemChanged.connect(self.step_ticked)
         self.tree.currentItemChanged.connect(lambda *_: self.tree_buttons())
-        self.do_first, self.not_now = deck(QPushButton("Do first", checkable=True), "priority"), QPushButton("Not now", checkable=True)
-        self.over, self.wiki = deck(QPushButton("Quest completed"), "done"), deck(QPushButton("Wiki page"), "link")
+        self.do_first, self.not_now = deck(Button("Do first", checkable=True), "priority"), Button("Not now", checkable=True)
+        self.over, self.wiki = deck(Button("Quest completed"), "done"), deck(Button("Wiki page"), "link")
         self.do_first.setToolTip("Plan this quest as early as possible")
         self.not_now.setToolTip("Leave this quest out of all raids")
         self.over.setToolTip("Takes it off your list and adds the quests that open up")
@@ -334,7 +346,7 @@ class GuidePage(QWidget):
             tick.deleteLater()
         self.map_ticks = {}
         for name in book.places:
-            tick = self.map_ticks[name] = QCheckBox(name, checked=name not in self.cfg["guide_avoid"])
+            tick = self.map_ticks[name] = Check(name, checked=name not in self.cfg["guide_avoid"])
             tick.toggled.connect(self.setting)
             self.map_box.addWidget(tick)
 

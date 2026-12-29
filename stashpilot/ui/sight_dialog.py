@@ -4,10 +4,11 @@ import time
 
 from PySide6.QtCore import QPoint, QRect, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QImage, QPainter
-from PySide6.QtWidgets import (QButtonGroup, QDialog, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QPushButton, QTreeWidget,
+from PySide6.QtWidgets import (QButtonGroup, QDialog, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QTreeWidget,
                                QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from ..core import eftcompare, guns
+from .motion import Button, enliven
 from .theme import DIM, FIELD, SOFT, TEXT, icon, look
 
 
@@ -95,9 +96,9 @@ class SightDialog(QDialog):
         self.credit = QLabel(f"Pictures: <a style='color:#5eb3ff' href='{eftcompare.SITE}'>eftcompare.com</a>, made by "
                              f"<a style='color:#5eb3ff' href='{eftcompare.MAKER}'>/user/Drumsmasher17/</a> on Reddit. "
                              "They are loaded from there when you look at a sight.", openExternalLinks=True, wordWrap=True)
-        self.use = QPushButton("Put it on the gun")
+        self.use = Button("Put it on the gun")
         look(self.use, "main")
-        close = QPushButton("Cancel")
+        close = Button("Cancel")
         self.use.setDefault(True)
         self.use.clicked.connect(self.accept)
         close.clicked.connect(self.reject)
@@ -126,6 +127,7 @@ class SightDialog(QDialog):
         self.view.turned.connect(self.turn)
         self.got.connect(self.on_got)
         self.show_sight(self.list.currentItem())
+        enliven(self)
 
     def fill(self, gun, shop, picked):
         a, groups = self.arsenal, {}
@@ -243,7 +245,7 @@ class SightDialog(QDialog):
             for text in texts:
                 if not text:
                     continue
-                b = QPushButton(text, checkable=True, autoDefault=False)
+                b = Button(text, checkable=True, autoDefault=False)
                 look(b, "choice")
                 b.setChecked(text == on)
                 group.addButton(b)

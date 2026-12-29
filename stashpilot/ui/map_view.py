@@ -8,11 +8,12 @@ from PySide6.QtCore import QByteArray, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import (QBrush, QColor, QFont, QFontMetricsF, QImage, QPainter, QPainterPath, QPen,
                            QPixmap)
 from PySide6.QtSvg import QSvgRenderer
-from PySide6.QtWidgets import (QButtonGroup, QFrame, QGraphicsItem, QGraphicsScene, QGraphicsView, QLabel, QPushButton,
+from PySide6.QtWidgets import (QButtonGroup, QFrame, QGraphicsItem, QGraphicsScene, QGraphicsView, QLabel,
                                QVBoxLayout)
 
 from ..core import planner
 from ..core import prices
+from .motion import Alive, Button, OUT, Slide
 from .theme import BACK, BLUE, EDGE2, FIELD, GOLD, GREEN, TEXT, icon, look
 
 LONG_SIDE = 3200        # pixels of the drawing; enough to zoom in on a building
@@ -143,7 +144,7 @@ class Drawing:
         return image
 
 
-class Marker(QGraphicsItem):
+class Marker(Alive, QGraphicsItem):
     """A numbered stop, an exit or the start. Keeps its size when zooming."""
 
     def __init__(self, kind, text, at, tip="", strong=False):
@@ -155,11 +156,24 @@ class Marker(QGraphicsItem):
         self.setFlag(QGraphicsItem.ItemIgnoresTransformations)
         self.setZValue({"label": 1, "exit": 3, "spawn": 4, "stop": 5, "start": 6, "door": 4}[kind] + strong)
         self.setToolTip(tip)
+        self.setAcceptHoverEvents(kind in ("stop", "exit", "spawn"))
         self.font = QFont("Bahnschrift")
         self.font.setPixelSize({"stop": 14, "start": 13, "exit": 12, "label": 12, "spawn": 13, "door": 12}[kind])
         self.font.setBold(kind != "label")
         m = QFontMetricsF(self.font)
         self.wide = m.horizontalAdvance(text)
+
+    def put(self, name, value):
+        super().put(name, value)
+        self.setScale(1 + 0.2 * self.at("hover"))
+
+    def hoverEnterEvent(self, _):
+        self.setZValue(self.zValue() + 10)      # in front of what lies close to it
+        self.glide("hover", 1)
+
+    def hoverLeaveEvent(self, _):
+        self.setZValue(self.zValue() - 10)
+        self.glide("hover", 0, OUT)
 
     def boundingRect(self):
         if self.kind in ("stop", "spawn"):
@@ -258,6 +272,7 @@ class MapView(QGraphicsView):
         column.setContentsMargins(5, 5, 5, 5)
         column.setSpacing(3)
         self.floor_group = QButtonGroup(self)
+        self.marker = Slide(self.floor_group, self.floors, solid=True)
         self.floors.hide()
 
     def open(self, slug):
@@ -310,6 +325,7 @@ class MapView(QGraphicsView):
 
     def list_floors(self):
         """A button for each floor, the highest on top."""
+        self.marker.to = None
         for b in self.floor_group.buttons():
             self.floor_group.removeButton(b)
             self.floors.layout().removeWidget(b)
@@ -318,7 +334,7 @@ class MapView(QGraphicsView):
         names = list(self.drawing.floors)
         above = [n for n in names if not planner.BELOW.search(n)]
         for name in above[::-1] + [""] + [n for n in names if n not in above][::-1]:
-            b = QPushButton(name or ("Infirmary (0)" if self.slug == "icebreaker" else "Ground floor"))
+            b = Button(name or ("Infirmary (0)" if self.slug == "icebreaker" else "Ground floor"))
             look(b, "part")
             b.setCheckable(True)
             b.setProperty("floor", name)
@@ -328,6 +344,7 @@ class MapView(QGraphicsView):
             self.floor_group.addButton(b)
             self.floors.layout().addWidget(b)
             b.show()
+            self.marker.watch(b)
         self.floors.setVisible(bool(names))
 
     def show_floor(self, name):
@@ -416,7 +433,7 @@ class MapView(QGraphicsView):
                        "The route goes under the ground here (blue line)") for (name, door), ways in doors.items()]
         new += [Marker("spawn", "", at(s), "Did you spawn here? Click it") for s in spawns]
         for m in new:
-            if m.kind == "spawn":
+            if m.kind in ("spawn", "exit"):
                 m.setCursor(Qt.PointingHandCursor)
             if m.kind == "exit" and have and m.text not in have and not m.text.startswith("Transit to "):
                 m.closed = True

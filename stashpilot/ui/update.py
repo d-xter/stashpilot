@@ -3,10 +3,11 @@ import threading
 
 from PySide6.QtCore import QObject, Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QFont
-from PySide6.QtWidgets import QApplication, QDialog, QHBoxLayout, QLabel, QPushButton, QTextBrowser, QVBoxLayout
+from PySide6.QtWidgets import QApplication, QDialog, QHBoxLayout, QLabel, QTextBrowser, QVBoxLayout
 
 from .. import VERSION
 from ..core import update
+from .motion import Button, enliven
 from .theme import deck, font, look, picture
 
 
@@ -32,9 +33,9 @@ class UpdateDialog(QDialog):
         notes.setMinimumHeight(240)
         self.say = QLabel(wordWrap=True, openExternalLinks=True)
         self.say.hide()
-        self.no = QPushButton("Not now", autoDefault=False)
+        self.no = Button("Not now", autoDefault=False)
         self.no.clicked.connect(self.reject)
-        self.yes = QPushButton("Open the download page" if self.by_hand else "Download and restart", default=True)
+        self.yes = Button("Open the download page" if self.by_hand else "Download and restart", default=True)
         look(self.yes, "main")
         self.yes.clicked.connect(self.start)
         for b in (self.no, self.yes):
@@ -55,6 +56,7 @@ class UpdateDialog(QDialog):
         box.addWidget(have)
         box.addWidget(notes, 1)
         box.addLayout(foot)
+        enliven(self)
         self.at.connect(lambda n: self.busy and self.tell(f"Downloading… {n / 1e6:.1f} MB"))
         self.done.connect(self.on_done)
 
@@ -117,7 +119,7 @@ class Updates(QObject):
     def __init__(self, window, cfg, save, restart):
         super().__init__(window)
         self.window, self.cfg, self.save, self.restart, self.release = window, cfg, save, restart, None
-        self.button = look(deck(QPushButton(), "save"), "new")
+        self.button = look(deck(Button(), "save"), "new")
         self.button.clicked.connect(self.ask)
         self.button.hide()
         self.found.connect(self.on_found)

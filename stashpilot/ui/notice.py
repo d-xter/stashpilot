@@ -1,10 +1,11 @@
 """What you see once, the first time you open StashPilot: that it is free, and the questions about your character."""
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QFont
-from PySide6.QtWidgets import (QButtonGroup, QDialog, QGridLayout, QHBoxLayout, QLabel, QPushButton, QSpinBox, QVBoxLayout)
+from PySide6.QtWidgets import (QButtonGroup, QDialog, QGridLayout, QHBoxLayout, QLabel, QSpinBox, QVBoxLayout)
 
 from ..core.needs import EDITIONS
 from ..core.prices import MODES
+from .motion import Button
 from .theme import font, look, picture
 
 SOURCE = "https://github.com/d-xter/stashpilot"
@@ -22,7 +23,7 @@ class Notice(QDialog):
                       "<br><br>Did you get it somewhere else? Then download it again from there, so you know that nobody changed it. "
                       "Did you pay for it? Ask for your money back.", wordWrap=True, openExternalLinks=True)
         text.setStyleSheet("font-size: 14px")
-        ok = look(QPushButton("I understand", default=True), "main")
+        ok = look(Button("I understand", default=True), "main")
         ok.setCursor(Qt.PointingHandCursor)
         ok.clicked.connect(self.accept)
         head = QHBoxLayout()
@@ -60,7 +61,7 @@ class Profile(QDialog):
             line = QHBoxLayout() if n == 0 else QVBoxLayout()
             line.setSpacing(6)
             for text_, key in some.items():
-                b = QPushButton(text_, checkable=True, checked=key == on, autoDefault=False)
+                b = Button(text_, checkable=True, checked=key == on, autoDefault=False)
                 b.setProperty("key", key)
                 look(b, "choice")
                 b.setCursor(Qt.PointingHandCursor)
@@ -71,7 +72,7 @@ class Profile(QDialog):
         rows.addWidget(QLabel("<b>Level</b>"), 1, 0)
         rows.addWidget(self.level, 1, 1, Qt.AlignLeft)
         rows.setColumnStretch(1, 1)
-        ok = look(QPushButton("Save", default=True), "main")
+        ok = look(Button("Save", default=True), "main")
         ok.setCursor(Qt.PointingHandCursor)
         ok.clicked.connect(self.accept)
         box = QVBoxLayout(self)

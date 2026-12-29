@@ -4,11 +4,12 @@ import threading
 from datetime import datetime
 
 from PySide6.QtCore import QObject, Qt, Signal
-from PySide6.QtWidgets import (QApplication, QDialog, QDialogButtonBox, QFileDialog, QLabel, QMessageBox, QPushButton, QTreeWidget, QTreeWidgetItem,
+from PySide6.QtWidgets import (QApplication, QDialog, QDialogButtonBox, QFileDialog, QLabel, QMessageBox, QTreeWidget, QTreeWidgetItem,
                                QVBoxLayout)
 
 from ..core import gamelog, prices
 from ..core.keys import API_TTL, _values
+from .motion import Button, enliven
 from .theme import GOLD, deck, look
 
 TITLE = "Sync quests"
@@ -68,6 +69,7 @@ class SyncDialog(QDialog):
         box = QVBoxLayout(self)
         for w in (label, self.tree, note, buttons):
             box.addWidget(w)
+        enliven(self)
 
     def chosen(self):
         """-> {key: [quest ids]}"""
@@ -81,7 +83,7 @@ class SyncDialog(QDialog):
         return out
 
 
-class SyncButton(QPushButton):
+class SyncButton(Button):
     """The same button for every page that gets better with your quests. panel: the QuestPanel"""
 
     def __init__(self, panel, text=TITLE):

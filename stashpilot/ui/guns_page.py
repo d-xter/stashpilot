@@ -5,12 +5,13 @@ import threading
 
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QFont
-from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QComboBox, QFrame, QGridLayout,
-                               QHBoxLayout, QHeaderView, QLabel, QLineEdit, QPushButton, QSpinBox, QTreeWidget,
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QComboBox, QFrame, QGridLayout,
+                               QHBoxLayout, QHeaderView, QLabel, QLineEdit, QSpinBox, QTreeWidget,
                                QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from ..core import guns
 from ..core.scan import trader_color
+from .motion import Button, Slide, Switch, confirm
 from .quest_sync import SyncButton
 from .sight_dialog import SightDialog
 from .theme import DIM, GOLD, GREEN, RED, TEXT, deck, icon, look, paint_cell
@@ -44,22 +45,26 @@ class GunsPage(QWidget):
         self.traders = QGridLayout()
         self.traders.setSpacing(3)
         self.groups = {}
-        self.flea = QCheckBox("Buy on the flea too", checked=cfg["guns_flea"])
-        self.barters = QCheckBox("Trader barters too", checked=cfg["guns_barters"])
+        self.flea = Switch("Buy on the flea too", checked=cfg["guns_flea"])
+        self.barters = Switch("Trader barters too", checked=cfg["guns_barters"])
         self.barters.setToolTip("The price of a barter is what its items cost on the flea or at a trader")
         self.tabs = QButtonGroup(self)
-        tabs = QHBoxLayout()
-        tabs.setSpacing(0)
+        trough = look(QFrame(), "trough")
+        tabs = QHBoxLayout(trough)
+        tabs.setContentsMargins(3, 3, 3, 3)
+        tabs.setSpacing(3)
+        self.marker = Slide(self.tabs, trough, solid=True)
         for n, text in enumerate(("Best builds", "Quest guns")):
-            b = QPushButton(text, checkable=True)
+            b = Button(text, checkable=True)
             look(b, "part")
             b.setCursor(Qt.PointingHandCursor)
             self.tabs.addButton(b, n)
             tabs.addWidget(b)
+            self.marker.watch(b)
         self.tabs.button(int(cfg["guns_tab"] == QUESTS)).setChecked(True)
         self.search = QLineEdit(placeholderText="Search a gun, calibre or quest…", clearButtonEnabled=True)
         self.search.addAction(icon("search"), QLineEdit.LeadingPosition)
-        self.done = QCheckBox("Show completed quests")
+        self.done = Switch("Show completed quests")
         self.list = QTreeWidget(headerHidden=True, columnCount=2)
         self.list.header().setStretchLastSection(False)
         self.list.header().setSectionResizeMode(0, QHeaderView.Stretch)
@@ -78,7 +83,7 @@ class GunsPage(QWidget):
         row.addStretch()
         side.addLayout(row)
         side.addWidget(self.note)
-        side.addLayout(tabs)
+        side.addWidget(trough)
         side.addWidget(self.search)
         asks = QHBoxLayout()
         asks.addWidget(self.done)
@@ -94,13 +99,13 @@ class GunsPage(QWidget):
         for n, goal in enumerate(guns.GOALS.values()):
             self.aim.setItemData(n, goal.about, Qt.ToolTipRole)
         self.aim.setToolTip("\n\n".join(f"{name}: {goal.about}" for name, goal in guns.GOALS.items()))
-        self.sight = QPushButton()
+        self.sight = Button()
         self.sight.setMaximumWidth(190)
         self.sight.clicked.connect(self.pick_sight)
-        self.sighted = QCheckBox("Sight", checked=cfg["guns_sighted"])
+        self.sighted = Switch("Sight", checked=cfg["guns_sighted"])
         self.sighted.setToolTip("Off: the gun comes without a sight, so you can add the one you like.\n"
                                 "On: look through the ones that fit, with the pictures of eftcompare.com, and pick one.")
-        self.silenced = QCheckBox("Suppressor", checked=cfg["guns_silenced"])
+        self.silenced = Switch("Suppressor", checked=cfg["guns_silenced"])
         self.rounds = QSpinBox(maximum=100, singleStep=10, value=cfg["guns_rounds"], specialValueText="normal")
         self.budget = QSpinBox(maximum=10_000_000, singleStep=25_000, groupSeparatorShown=True, suffix=" ₽",
                                value=cfg["guns_budget"], specialValueText="no limit")
@@ -116,9 +121,10 @@ class GunsPage(QWidget):
             bar.addWidget(w)
         bar.addStretch()
         self.info = QLabel(wordWrap=True, textInteractionFlags=Qt.TextSelectableByMouse)
-        self.copy = deck(QPushButton("Copy parts list"), "copy")
+        self.copy = deck(Button("Copy parts list"), "copy")
         self.copy.clicked.connect(self.copy_list)
         self.table = QTreeWidget(columnCount=len(COLUMNS))
+        self.table.setProperty("selects", True)
         self.table.setHeaderLabels(COLUMNS)
         for n, width in enumerate(WIDTHS):
             self.table.setColumnWidth(n, width)
@@ -213,7 +219,7 @@ class GunsPage(QWidget):
                 self.traders.addWidget(QLabel(name), row, col)
                 group = self.groups[name] = QButtonGroup(self)
                 for k in sorted(self.arsenal.tops[name]):
-                    b = QPushButton(str(k), checkable=True)
+                    b = Button(str(k), checkable=True)
                     look(b, "level")
                     b.setCursor(Qt.PointingHandCursor)
                     b.setToolTip(f"{name} loyalty {k}: from level {self.arsenal.tops[name][k]}")
@@ -535,4 +541,5 @@ class GunsPage(QWidget):
                 walk(r, depth + 1)
         walk(self.table.invisibleRootItem(), 0)
         QApplication.clipboard().setText(f"{b.gun.name}: ergonomics {b.ergo:g}, recoil {b.vertical}/{b.horizontal}\n" + "\n".join(lines))
+        confirm(self.copy)
         self.status("Copied the parts list.")

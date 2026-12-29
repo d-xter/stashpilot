@@ -1,9 +1,10 @@
 """“How does this work?”: what each page is for and how to use it, in a panel over that page."""
-from PySide6.QtCore import QEvent, QSize, Qt, Signal
+from PySide6.QtCore import QPoint, QEvent, QSize, Qt, Signal
 from PySide6.QtGui import QFont, QKeySequence, QShortcut
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QScrollArea, QSizePolicy, QVBoxLayout, QWidget
 
-from .theme import deck, font, look, tool
+from .motion import Button, slide_in, tool
+from .theme import deck, font, look
 
 SCAN = "In the game, open your stash and press <b>Win+Shift+S</b> to take a screenshot. Then press <b>Ctrl+V</b> here."
 CHECK = "<b>Orange</b> means: look yourself. The item was not read for sure, or its value depends on what is on it."
@@ -123,7 +124,7 @@ HELP = {
 }
 
 
-class HelpButton(QPushButton):
+class HelpButton(Button):
     """Keeps only its question mark when the window is too narrow for the text."""
 
     def __init__(self):
@@ -176,7 +177,7 @@ class HelpPanel(QFrame):
         self.area = QScrollArea(widgetResizable=True)
         self.area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.area.setWidget(inside)
-        self.play = deck(QPushButton("Play the tutorial"), "start")
+        self.play = deck(Button("Play the tutorial"), "start")
         self.play.clicked.connect(self.tour)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(18, 14, 14, 16)
@@ -199,10 +200,13 @@ class HelpPanel(QFrame):
             + "".join(row("•", t) for t in tips) + "</table>")
         self.play.setVisible(view == "home")
         self.area.verticalScrollBar().setValue(0)
+        new = self.isHidden()
         self.show()
         self.place()
         self.raise_()
         self.setFocus()
+        if new:
+            slide_in(self, QPoint(self.width() + 14, 0))
 
     def place(self):
         room = self.parentWidget().size()

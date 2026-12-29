@@ -6,12 +6,13 @@ import threading
 import time
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
-from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
-                               QMessageBox, QPushButton, QStackedWidget, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
+from PySide6.QtWidgets import (QApplication, QComboBox, QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
+                               QMessageBox, QStackedWidget, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
                                QWidget)
 
 from ..core import group
 from ..core.prices import MODES, age
+from .motion import Button, Switch, confirm
 from .quest_panels import plain
 from .quest_sync import SyncButton
 from .theme import DIM, GOLD, GREEN, RED, SOFT, deck, font, look, picture
@@ -411,8 +412,8 @@ class GroupPage(QWidget):
                        "makes a group and sends the code to the others.", wordWrap=True)
         self.name = QLineEdit(self.cfg["group_name"], maxLength=20, placeholderText="How your friends know you")
         self.code = QLineEdit(placeholderText="Code from a friend: ABCD-EFGH-IJKL-MNOP")
-        self.make = deck(QPushButton("Make a group"), "add")
-        self.enter = look(QPushButton("Join"), "main")
+        self.make = deck(Button("Make a group"), "add")
+        self.enter = look(Button("Join"), "main")
         self.note = look(QLabel(wordWrap=True), "warn")
         safe = QLabel("Free and without an account. Your name, quests, game mode and the map you are in a raid on go to the "
                       "group through the public relay ntfy.sh. They are encrypted: only people with the code can read them.",
@@ -479,9 +480,9 @@ class GroupPage(QWidget):
     def group_view(self):
         self.shown_code = QLabel(textInteractionFlags=Qt.TextSelectableByMouse)
         self.shown_code.setFont(font(20, spacing=1.5))
-        copy = deck(QPushButton("Copy code"), "copy")
+        copy = self.copier = deck(Button("Copy code"), "copy")
         copy.clicked.connect(self.copy)
-        leave = QPushButton("Leave group")
+        leave = Button("Leave group")
         leave.clicked.connect(self.leave)
         self.state = QLabel()
         top = QHBoxLayout()
@@ -501,17 +502,17 @@ class GroupPage(QWidget):
         self.places = QComboBox()
         self.places.addItem(ANY)
         self.places.currentTextChanged.connect(lambda: self.fill_quests())
-        self.shared = QCheckBox("Only quests that two or more of us have", checked=self.cfg["group_shared"])
+        self.shared = Switch("Only quests that two or more of us have", checked=self.cfg["group_shared"])
         self.shared.toggled.connect(self.shared_toggled)
         self.search = QLineEdit(placeholderText="Search quest or trader", clearButtonEnabled=True)
         self.search.setMaximumWidth(260)
         self.search.textChanged.connect(lambda: self.fill_quests())
-        self.accept = QCheckBox("Friends can mark steps as done for me", checked=self.cfg["group_accept"])
+        self.accept = Switch("Friends can mark steps as done for me", checked=self.cfg["group_accept"])
         self.accept.setToolTip("When a friend presses “Done for everyone” on a step that you have too.\n"
                                "You can always undo it above the map.")
         self.accept.toggled.connect(self.accept_toggled)
         self.listed = []                    # those of your own quests that are in the list
-        self.plan = look(deck(QPushButton(), "maps", dark=True), "main")
+        self.plan = look(deck(Button(), "maps", dark=True), "main")
         self.plan.setToolTip("Opens this map with only the quests of this list that you have, to plan a raid together")
         self.plan.clicked.connect(lambda: self.wanted.emit(self.places.currentText(), set(self.listed)))
         bar = QHBoxLayout()
@@ -537,6 +538,7 @@ class GroupPage(QWidget):
 
     def copy(self):
         QApplication.clipboard().setText(self.group.now()["code"])
+        confirm(self.copier)
         self.status("Copied the group code. Send it only to people you play with.")
 
     def leave(self):
@@ -603,7 +605,7 @@ class GroupPage(QWidget):
             inside.addWidget(picture("player", 30, color=DIM if dead else RED if raid else GOLD if n == 0 else SOFT), 0, Qt.AlignTop)
             inside.addWidget(text, 1)
             text.setEnabled(not dead)
-            mark = QPushButton("Alive" if dead else "I died" if n == 0 else "Died")
+            mark = Button("Alive" if dead else "I died" if n == 0 else "Died")
             mark.setToolTip("Back in: counts for the quests again" if dead else
                             "Leaves this player out of the quest progress until their next raid")
             look(mark, "part")
@@ -612,7 +614,7 @@ class GroupPage(QWidget):
             side.setSpacing(4)
             side.addWidget(mark)
             if n:
-                kick = QPushButton("Kick")
+                kick = Button("Kick")
                 kick.setToolTip("Remove this player from the group, for everyone")
                 look(kick, "part")
                 kick.clicked.connect(lambda _=False, who=m["id"], name=m["name"]: self.kick(who, name))

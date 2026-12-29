@@ -4,11 +4,12 @@ Nothing here looks at the game: the clock starts when you press the button.
 """
 import html
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import (QCheckBox, QDialog, QFrame, QHBoxLayout, QHeaderView, QLabel, QMenu, QPushButton,
+from PySide6.QtCore import QPoint, Qt, Signal
+from PySide6.QtWidgets import (QDialog, QFrame, QHBoxLayout, QHeaderView, QLabel, QMenu,
                                QScrollArea, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
-from .theme import BLUE, DIM, GOLD, SOFT, look, tool
+from .motion import Button, Check, enliven, slide_in, tool
+from .theme import BLUE, DIM, GOLD, SOFT, look
 
 
 
@@ -36,7 +37,7 @@ class RaidList(QWidget):
         self.tree.setToolTip("Double-click a quest to see it on the map")
         box = QVBoxLayout(self)
         box.setContentsMargins(0, 0, 0, 0)
-        self.group = QPushButton()
+        self.group = Button()
         look(self.group, "menu")
         self.group.setToolTip("Mark who died: they are left out of the quest progress until their next raid")
         self.group.setMenu(QMenu(self.group))
@@ -52,7 +53,7 @@ class RaidList(QWidget):
         self.tree.itemDoubleClicked.connect(lambda i, _: i.data(0, Qt.UserRole) and self.wanted.emit(i.data(0, Qt.UserRole)))
         self.tree.itemCollapsed.connect(lambda i: self.folded.__setitem__(i.data(0, Qt.UserRole + 1), True))
         self.tree.itemExpanded.connect(lambda i: self.folded.__setitem__(i.data(0, Qt.UserRole + 1), False))
-        self.tree.setExpandsOnDoubleClick(False)
+        self.tree.setProperty("doubles", True)
 
     def fill(self, place, quests, off, to="", friends=lambda quest: [], theirs={}):
         """to: map you go on to by transit. friends: gives the names of those in your group who have a quest too.
@@ -177,7 +178,7 @@ class StepCard(QFrame):
             who = f" <span style='color:#5eb3ff'>· for {e(', '.join(theirs[goal]))}</span>" if goal in theirs else ""
             label = QLabel(f"<b>{name}</b>{who}{f' &nbsp;[{e(floor)}]' if floor else ''}<br>{e(text)}",
                            wordWrap=True, openExternalLinks=True)
-            tick = QCheckBox("Done", checked=goal in finished)
+            tick = Check("Done", checked=goal in finished)
             tick.setFocusPolicy(Qt.NoFocus)
             tick.toggled.connect(lambda on, goal=goal: self.done.emit(goal, on))
             row = QHBoxLayout()
@@ -185,7 +186,7 @@ class StepCard(QFrame):
             side = QVBoxLayout()
             side.addWidget(tick, 0, Qt.AlignRight)
             if skip and goal not in finished:
-                no = QPushButton("Skip")
+                no = Button("Skip")
                 no.setFocusPolicy(Qt.NoFocus)
                 no.setToolTip("Leaves this step out of this raid only. It is not marked as done, and you can bring it back "
                               "at the end of the plan.")
@@ -193,7 +194,7 @@ class StepCard(QFrame):
                 side.addWidget(no)
             names = waiting(goal)
             if names or given(goal):
-                both = QPushButton("Marked for everyone" if given(goal) else "Done for everyone", enabled=not given(goal))
+                both = Button("Marked for everyone" if given(goal) else "Done for everyone", enabled=not given(goal))
                 both.setFocusPolicy(Qt.NoFocus)
                 both.setToolTip("Marked for your group. Untick “Done” to take it back for everyone." if given(goal) else
                                 f"Also marks this step as done for {', '.join(names)}")
@@ -204,9 +205,11 @@ class StepCard(QFrame):
             rows.addLayout(row)
         rows.addStretch()
         self.area.setWidget(inside)
-        self.inside = inside
+        self.inside, new = inside, self.isHidden()
         self.show()
         self.place()
+        if new:
+            slide_in(self, QPoint(0, self.height() + 14))
 
     def place(self):
         """Bottom middle of the map, as high as its text needs."""
@@ -267,10 +270,10 @@ class LeaveDialog(QDialog):
         self.new.setRootIsDecorated(False)
         box.addWidget(self.new, 2)
         row = QHBoxLayout()
-        cancel, ok = QPushButton("Back to raid"), QPushButton("Save and leave raid")
+        cancel, ok = Button("Back to raid"), Button("Save and leave raid")
         look(ok, "main")
         ok.setDefault(True)
-        sync = QPushButton("Leave raid and sync quests")
+        sync = Button("Leave raid and sync quests")
         sync.setToolTip("Keeps the steps you ticked, and takes the completed and new quests from the game's log files.\n"
                         "First hand your quests in at the traders: the game only writes them down then.")
         self.to_sync = False
@@ -286,6 +289,7 @@ class LeaveDialog(QDialog):
         self.new.itemChanged.connect(lambda i: self.choice.__setitem__(
             i.data(0, Qt.UserRole).id, i.checkState(0) == Qt.Checked))
         self.update_new()
+        enliven(self)
 
     def leave_and_sync(self):
         self.to_sync = True

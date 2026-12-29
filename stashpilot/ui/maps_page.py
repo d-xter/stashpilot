@@ -14,7 +14,7 @@ from pathlib import Path
 from PySide6.QtCore import QPointF, QRectF, QStandardPaths, Qt, QTimer, Signal
 from PySide6.QtGui import (QColor, QFont, QFontMetricsF, QImage, QKeySequence, QLinearGradient, QPainter,
                            QPainterPath, QPen, QPixmap, QShortcut)
-from PySide6.QtWidgets import (QCheckBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QSizePolicy, QSplitter, QStackedWidget,
+from PySide6.QtWidgets import (QFileDialog, QFrame, QHBoxLayout, QLabel, QMenu, QSizePolicy, QSplitter, QStackedWidget,
                                QVBoxLayout, QWidget)
 
 from ..core import prices, raidshot, scan
@@ -24,10 +24,11 @@ from ..core.guide import DETOUR, PACES
 from ..core.loot import DOCS as DOCUMENTS, MARK, MONEY, NEEDED, Aim, LootBook
 from ..core.planner import Plan, Stop
 from .loot_panel import DETOURS, LOOT, QUESTS, LootPanel, OnTheWay, wanted
+from .motion import Button, Hover, Switch, mix, tool, veil
 from .quest_panels import PlanPanel, QuestPanel
 from .quest_sync import SyncButton
 from .raid_panels import LeaveDialog, RaidList, StepCard
-from .theme import BACK, BLUE, DIM, EDGE, GOLD, PANEL, SOFT, SURFACE, TEXT, deck, emblem, font, look, tool
+from .theme import BACK, BLUE, DIM, EDGE, GOLD, PANEL, SOFT, SURFACE, TEXT, deck, emblem, font, look
 
 # name on tarkov.dev -> (picture on the wiki, other versions of the same map)
 MAPS = {
@@ -133,7 +134,7 @@ def drawings(got, names):
         got(name, image)
 
 
-class MapCard(QWidget):
+class MapCard(Hover, QWidget):
     clicked = Signal(str)
 
     def __init__(self, name, parent):
@@ -143,7 +144,6 @@ class MapCard(QWidget):
         self.tag = None                     # (text, whether it is the best map): shown instead of the quests
         self.image = self.scaled = None
         self.setCursor(Qt.PointingHandCursor)
-        self.setAttribute(Qt.WA_Hover)      # repaints when the mouse enters or leaves
 
     def set_facts(self, raid, bosses):
         self.raid, self.bosses = raid, bosses
@@ -164,6 +164,7 @@ class MapCard(QWidget):
         self.update()
 
     def mouseReleaseEvent(self, e):
+        super().mouseReleaseEvent(e)
         if e.button() == Qt.LeftButton and self.rect().contains(e.position().toPoint()):
             self.clicked.emit(self.name)
 
@@ -182,12 +183,14 @@ class MapCard(QWidget):
         p = QPainter(self)
         p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
         box = QRectF(self.rect())
-        hover = self.underMouse()
+        hover = self.at("hover")
         shape = QPainterPath()
         shape.addRoundedRect(box.adjusted(1, 1, -1, -1), RADIUS, RADIUS)
         p.setClipPath(shape)
         if self.image:
-            p.drawPixmap(box, self.picture(), QRectF(self.picture().rect()))
+            more = 0.06 * hover - 0.02 * self.at("down")        # comes a little closer
+            p.drawPixmap(box.adjusted(-box.width() * more / 2, -box.height() * more / 2, box.width() * more / 2, box.height() * more / 2),
+                         self.picture(), QRectF(self.picture().rect()))
         else:
             back = QLinearGradient(box.topLeft(), box.bottomRight())
             back.setColorAt(0, SURFACE)
@@ -198,11 +201,9 @@ class MapCard(QWidget):
                 p.drawPixmap(QPointF((box.width() - sign.deviceIndependentSize().width()) / 2, box.height() * 0.08), sign)
         shade = QLinearGradient(0, box.height() * 0.3, 0, box.height())     # makes the text readable
         shade.setColorAt(0, QColor(0, 0, 0, 0))
-        shade.setColorAt(0.55, QColor(11, 13, 15, 150))
+        shade.setColorAt(0.55, QColor(11, 13, 15, round(150 - 45 * hover)))
         shade.setColorAt(1, QColor(11, 13, 15, 240))
         p.fillRect(box, shade)
-        if hover:
-            p.fillRect(box, QColor(94, 179, 255, 26))
 
         h, left = box.height(), 16
         width = box.width() - 2 * left
@@ -227,7 +228,7 @@ class MapCard(QWidget):
         base = y - 4 - QFontMetricsF(title).descent()
         p.drawText(QPointF(left, base), self.name.upper())
         top = base - QFontMetricsF(title).capHeight() - 11
-        p.fillRect(QRectF(left, top, 64 if hover else 34, 3), BLUE)
+        p.fillRect(QRectF(left, top, 34 + (width - 34) * hover * hover, 3), BLUE)
 
         sign = emblem(self.name, 58, 34, self.devicePixelRatioF())      # the drawing of the icon set, on its own little plate
         if self.image and not sign.isNull():
@@ -249,7 +250,7 @@ class MapCard(QWidget):
             p.drawText(badge, Qt.AlignCenter, text)
 
         p.setClipping(False)
-        p.setPen(QPen(BLUE, 2) if hover else QPen(EDGE, 1))
+        p.setPen(QPen(mix(EDGE, SOFT, 0.7 * hover), 1))
         p.setBrush(Qt.NoBrush)
         p.drawPath(shape)
 
@@ -362,12 +363,12 @@ class MapsPage(QWidget):
         self.loot, self.way = LootPanel(cfg, save), OnTheWay(cfg, save)
         self.mine.layout().addWidget(self.way)
         self.text = PlanPanel()
-        self.back = deck(QPushButton("All maps"), "back")
-        self.toggle = deck(QPushButton("Quest list", checkable=True, checked=cfg["quests_open"]), "quests")
-        self.adding = deck(QPushButton("Add quests", checkable=True), "add")
+        self.back = deck(Button("All maps"), "back")
+        self.toggle = deck(Button("Quest list", checkable=True, checked=cfg["quests_open"]), "quests")
+        self.adding = deck(Button("Add quests", checkable=True), "add")
         self.adding.setToolTip("Show all quests of this map, to tick the ones you have")
-        self.raid = deck(QPushButton(), "raid")
-        self.shot = deck(QPushButton("Raid screenshot"), "camera")
+        self.raid = deck(Button(), "raid")
+        self.shot = deck(Button("Raid screenshot"), "camera")
         self.shot.setToolTip("In the game: press O twice so your extracts show, then Print Screen.\n"
                              "Then click here: it takes your newest Tarkov screenshot of the last 5 minutes by itself.\n"
                              "Your route then starts where you stand and ends at an extract you have.\n"
@@ -377,12 +378,12 @@ class MapsPage(QWidget):
         self.shot.customContextMenuRequested.connect(self.choose_shot)
         self.picked = ""                    # which screenshot was taken by itself, to tell you
         self.shot_read.connect(self.on_shot)
-        self.transits = deck(QCheckBox("Use transits", checked=cfg["use_transits"]), "transit")
+        self.transits = Switch("Use transits", checked=cfg["use_transits"])
         self.transits.setToolTip("Let the route end at a transit to another map, also when a quest asks for one.\n"
                                  "Off: it ends at a normal extract. You can still click a transit on the map.")
         self.transits.toggled.connect(self.transits_toggled)
         self.view.transits = self.transits.isChecked()
-        self.onward = deck(QPushButton("Go on by transit"), "onward")
+        self.onward = deck(Button("Go on by transit"), "onward")
         self.onward.setToolTip("Plan two maps in one raid: your quests, things to bring and route for both.\n"
                                "You can also click a transit on the map.")
         look(self.onward, "menu")
@@ -390,9 +391,9 @@ class MapsPage(QWidget):
         menu.aboutToShow.connect(self.fill_onward)
         self.onward.setMenu(menu)
         self.bar = look(QFrame(), "chosen")
-        self.legs = [QPushButton(checkable=True), QPushButton(checkable=True)]
+        self.legs = [Button(checkable=True), Button(checkable=True)]
         self.arrow, self.trip_text = QLabel("→"), QLabel()
-        self.through, self.undo, self.stay = QPushButton(), QPushButton(), tool("close", "Do not take the transit")
+        self.through, self.undo, self.stay = Button(), Button(), tool("close", "Do not take the transit")
         self.through.setToolTip("Press this once you are on the next map. The raid goes on there.\n"
                                 "A raid screenshot from the next map does the same.")
         line = QHBoxLayout(self.bar)
@@ -408,7 +409,7 @@ class MapsPage(QWidget):
         self.through.clicked.connect(self.go_through)
         self.undo.clicked.connect(self.go_back)
         self.stay.clicked.connect(self.cancel_trip)
-        self.undo_step = deck(QPushButton(), "undo", 16)
+        self.undo_step = deck(Button(), "undo", 16)
         self.undo_step.clicked.connect(self.undo_done)
         QShortcut(QKeySequence.Undo, self, self.undo_done, context=Qt.WidgetWithChildrenShortcut)
         self.again = None               # step to show again when the next plan is ready
@@ -596,7 +597,11 @@ class MapsPage(QWidget):
     def arrange(self, _=None):
         """Shows the parts that belong to the cards or to an opened map."""
         opened = self.place is not None
-        self.stack.setCurrentIndex(int(opened))
+        if self.stack.currentIndex() != opened:
+            old = veil(self.stack)
+            self.stack.setCurrentIndex(int(opened))
+            if old:
+                old.lift()
         self.back.setVisible(opened)
         self.hint.setText(f"<b style='font-size: 17px'>{self.place}</b>&nbsp;&nbsp; " + (
                               "<span style='color:#f5c542'>Where did you spawn? Click the nearest blue ?</span>" + (

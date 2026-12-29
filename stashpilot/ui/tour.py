@@ -4,8 +4,9 @@ from typing import Callable
 
 from PySide6.QtCore import QPoint, QRect, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPen, QRegion
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
+from .motion import Button
 from .theme import BLUE, font, look
 
 ROOM, AWAY = 6, 16              # around what is lit up | between that and the card
@@ -36,7 +37,7 @@ class Tour(QWidget):
         self.title.setFont(font(22, QFont.DemiBold, 0.8))
         self.text.setStyleSheet("font-size: 14px")
         look(self.count, "soft")
-        self.skip, self.back, self.next = QPushButton("Skip"), QPushButton("Back"), QPushButton()
+        self.skip, self.back, self.next = Button("Skip"), Button("Back"), Button()
         for b, does in ((self.skip, self.stop), (self.back, lambda: self.show_step(self.at - 1)), (look(self.next, "main"), self.go_on)):
             b.setFocusPolicy(Qt.NoFocus)        # the keys below do the same
             b.clicked.connect(does)

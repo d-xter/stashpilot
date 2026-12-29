@@ -1,10 +1,11 @@
 """The home screen: one big card for each section of the app, with its tools listed on it."""
 from dataclasses import dataclass
 
-from PySide6.QtCore import QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import QHBoxLayout, QPushButton, QVBoxLayout, QWidget
 
+from .motion import Alive, Hover, OUT, clear, mix
 from .theme import BLUE, DIM, EDGE, PANEL, RAISED, RED, SOFT, TEXT, art, font, icon
 
 
@@ -44,25 +45,31 @@ def section_of(view):
 GAP = 14
 
 
-class ToolRow(QPushButton):
+class ToolRow(Hover, QPushButton):
     """One tool on a card."""
 
     def __init__(self, view, name, about):
         super().__init__(name)
-        self.about, self.view = about, view
+        self.about, self.view, self.ring = about, view, False
         self.setCursor(Qt.PointingHandCursor)
-        self.setAttribute(Qt.WA_Hover)
         self.setAccessibleDescription(about)
+
+    def focusInEvent(self, e):
+        self.ring = e.reason() in (Qt.TabFocusReason, Qt.BacktabFocusReason)
+        super().focusInEvent(e)
 
     def paintEvent(self, _):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        box, on = QRectF(self.rect()), self.underMouse() or self.hasFocus()
-        if on:
-            p.setPen(QPen(BLUE, 1))
-            p.setBrush(QColor(94, 179, 255, 56 if self.isDown() else 34))
-            p.drawRoundedRect(box.adjusted(0.5, 0.5, -0.5, -0.5), 6, 6)
-        icon(self.view, (BLUE if on else TEXT).name()).paint(p, 14, round(box.height() / 2) - 13, 26, 26)
+        box, on = QRectF(self.rect()), max(self.at("hover"), float(self.hasFocus() and self.ring))
+        p.setPen(Qt.NoPen)
+        p.setBrush(clear(QColor(140, 195, 240), round(26 * on + 16 * self.at("down"))))
+        p.drawRoundedRect(box, 7, 7)
+        p.translate(5 * on, 0)
+        for color, much in ((TEXT, 1 - on), (BLUE, on)):
+            p.setOpacity(much)
+            icon(self.view, color.name()).paint(p, 14, round(box.height() / 2) - 13, 26, 26)
+        p.setOpacity(1)
         name = font(17, QFont.DemiBold, 0.3)
         p.setFont(name)
         p.setPen(TEXT)
@@ -70,16 +77,16 @@ class ToolRow(QPushButton):
         left = 54 + QFontMetricsF(name).horizontalAdvance(self.text()) + 20
         small = font(13)
         p.setFont(small)
-        p.setPen(SOFT)
-        area = box.adjusted(left, 0, -32, 0)
+        p.setPen(mix(SOFT, TEXT, on))
+        area = box.adjusted(left, 0, -38, 0)
         p.drawText(area, Qt.AlignVCenter | Qt.AlignRight,
                    QFontMetricsF(small).elidedText(self.about, Qt.ElideRight, area.width()))
-        p.setPen(QPen(BLUE if on else DIM, 1.6))
-        x, y = box.width() - 18, box.height() / 2
+        p.setPen(QPen(mix(DIM, BLUE, on), 1.8, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        x, y = box.width() - 24 + 2 * on, box.height() / 2
         p.drawPolyline([QPointF(x, y - 5), QPointF(x + 5, y), QPointF(x, y + 5)])
 
 
-class SectionCard(QWidget):
+class SectionCard(Alive, QWidget):
     """Click the picture to go on where you were, or a tool to go straight there."""
     clicked = Signal()
     picked = Signal(str)                # view
@@ -88,13 +95,14 @@ class SectionCard(QWidget):
         super().__init__()
         self.key, self.section, self.note, self.alert = key, section, "", False
         self.back = None                # the picture, kept until the size changes
+        self.next = ""                  # the tool that a click on the picture opens
         self.setCursor(Qt.PointingHandCursor)
-        self.setAttribute(Qt.WA_Hover)
+        self.setMouseTracking(True)
         self.setMinimumSize(390, 460)
         box = QVBoxLayout(self)
         box.setContentsMargins(12, 0, 12, 12)
         box.addStretch()
-        self.tools = QWidget()          # as high on every card, so that the titles line up
+        self.tools = QWidget(cursor=Qt.ArrowCursor)     # as high on every card, so that the titles line up
         self.tools.setFixedHeight(255)
         rows = QVBoxLayout(self.tools)
         rows.setContentsMargins(0, 0, 0, 0)
@@ -107,13 +115,28 @@ class SectionCard(QWidget):
             rows.addWidget(row, 1)
         rows.addStretch()
         box.addWidget(self.tools)
+        self.tools.installEventFilter(self)
 
     def set_note(self, note, alert=False):
         self.note, self.alert = note, alert
         self.update()
 
+    def on_picture(self, spot):
+        return self.rect().contains(spot) and spot.y() < self.tools.y()
+
+    def mouseMoveEvent(self, e):
+        self.glide("hover", self.on_picture(e.position().toPoint()), 200)
+
+    def leaveEvent(self, _):
+        self.glide("hover", 0, OUT)
+
+    def eventFilter(self, _, e):            # over the tools: those light up by themselves
+        if e.type() == QEvent.Enter:
+            self.glide("hover", 0, OUT)
+        return False
+
     def mouseReleaseEvent(self, e):
-        if e.button() == Qt.LeftButton and self.rect().contains(e.position().toPoint()):
+        if e.button() == Qt.LeftButton and self.on_picture(e.position().toPoint()):
             self.clicked.emit()
 
     def resizeEvent(self, e):
@@ -143,7 +166,7 @@ class SectionCard(QWidget):
         return out
 
     def paintEvent(self, _):
-        box, hover = QRectF(self.rect()), self.underMouse()
+        box, hover = QRectF(self.rect()), self.at("hover")
         if self.back is None or self.back.devicePixelRatio() != self.devicePixelRatioF():
             self.back = self.drawn()
         p = QPainter(self)
@@ -151,7 +174,11 @@ class SectionCard(QWidget):
         shape = QPainterPath()
         shape.addRoundedRect(box.adjusted(1, 1, -1, -1), 10, 10)
         p.setClipPath(shape)
-        p.drawPixmap(0, 0, self.back)
+        p.fillRect(box, PANEL)
+        x, y = box.width() * 0.02 * hover, self.tools.y() * 0.02 * hover        # the picture comes a little closer
+        p.setOpacity(0.88 + 0.12 * hover)
+        p.drawPixmap(box.adjusted(-x, -y, x, y), self.back, QRectF(self.back.rect()))
+        p.setOpacity(1)
 
         base = self.tools.y() - 62                  # the title stands on this line
         title = font(46, QFont.Bold, 1.5)
@@ -165,7 +192,12 @@ class SectionCard(QWidget):
             self.section.about, Qt.ElideRight, box.width() - 50))
         line = QRectF(25, base + 40, box.width() - 50, 3)
         p.fillRect(line, RAISED)
-        p.fillRect(QRectF(line.left(), line.top(), line.width() if hover else 70, 3), BLUE)
+        p.fillRect(QRectF(line.left(), line.top(), 70 + (line.width() - 70) * hover, 3), BLUE)
+        if hover:                                   # where a click goes
+            word = font(15, QFont.DemiBold, 0.2)
+            p.setFont(word)
+            p.setPen(clear(BLUE, round(255 * hover)))
+            p.drawText(QRectF(box.width() - 325 - 8 * (1 - hover), base - 30, 300, 30), Qt.AlignRight | Qt.AlignVCenter, f"Open {self.next}  →")
 
         if self.note:
             tag = font(13, QFont.DemiBold, 0.3)
@@ -183,7 +215,7 @@ class SectionCard(QWidget):
 
         p.setClipping(False)
         p.setBrush(Qt.NoBrush)
-        p.setPen(QPen(BLUE, 2) if hover else QPen(EDGE, 1))
+        p.setPen(QPen(mix(EDGE, SOFT, 0.6 * hover), 1))
         p.drawPath(shape)
 
 
@@ -203,9 +235,11 @@ class HomePage(QWidget):
             card.picked.connect(self.picked)
             row.addWidget(card, 1)
 
-    def show_state(self, mode, items, quests, raid):
+    def show_state(self, mode, items, quests, raid, following):
         """items: how many are in the last screenshot, None without one. quests: how many you have.
-        raid: the raid you are in, or None"""
+        raid: the raid you are in, or None. following: {section: name of the tool that its picture opens}"""
+        for key, name in following.items():
+            self.cards[key].next = name
         self.cards["stash"].set_note("Ctrl+V to scan a screenshot" if items is None
                                      else f"{items} item{'s' * (items != 1)} in the last screenshot")
         looting = raid and raid.get("aim", "quests") != "quests"

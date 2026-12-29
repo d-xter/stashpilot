@@ -7,7 +7,7 @@ from functools import cache
 
 from PySide6.QtCore import QRect, QSize, Qt
 from PySide6.QtGui import QColor, QFont, QIcon, QImage, QLinearGradient, QPainter, QPalette, QPixmap
-from PySide6.QtWidgets import QFrame, QLabel, QPushButton
+from PySide6.QtWidgets import QFrame, QLabel
 
 from ..paths import ASSETS
 
@@ -35,50 +35,35 @@ QStatusBar QLabel {color: $soft}
 QSplitter::handle {background: transparent}
 QScrollArea {background: transparent; border: 0}
 
-QPushButton {background: $panel; color: $text; border: 1px solid $edge; border-radius: 5px; padding: 5px 11px; min-height: 18px}
-QPushButton:hover, QPushButton:focus {border-color: $blue; background: $tint}
-QPushButton:pressed {background: $raised; border-color: $edge2}
-QPushButton:checked {background: $tint; border-color: $blue}
-QPushButton:disabled {background: $field; color: $edge2; border-color: $surface}
-QPushButton::menu-indicator {image: url("@/down.png"); width: 11px; height: 11px; subcontrol-origin: padding;
-                             subcontrol-position: center right; right: 9px}
+/* most buttons draw themselves (motion.Button) and only take their size from here; the ones of message boxes look like this */
+QPushButton {background: $surface; color: $text; border: 1px solid $surface; border-radius: 6px; padding: 5px 11px; min-height: 18px}
+QPushButton:hover {background: #303a42; border-color: #303a42}
+QPushButton:pressed {background: $panel}
+QPushButton:default, QPushButton:focus {border-color: $blue}
 QPushButton[look="menu"] {padding-right: 27px}
-QPushButton[look="main"] {background: $gold; color: $back; border-color: $gold; font-weight: bold; padding: 7px 18px}
-QPushButton[look="main"]:hover, QPushButton[look="main"]:focus {background: #ffd766; border-color: #ffe9ae}
-QPushButton[look="main"]:pressed {background: #d9ab30}
-QPushButton[look="main"]:disabled {background: $raised; color: $dim; border-color: $raised}
-QPushButton[look="go"] {background: #17301f; color: #c9f5cd; border-color: $green; font-weight: bold}
-QPushButton[look="go"]:hover, QPushButton[look="go"]:focus {background: #21482d}
-QPushButton[look="danger"] {background: #35191c; color: #ffc4c0; border-color: $red; font-weight: bold}
-QPushButton[look="danger"]:hover, QPushButton[look="danger"]:focus {background: #4d2226}
-QPushButton[look="choice"] {color: $soft; font-weight: bold; padding: 8px 15px}
-QPushButton[look="choice"]:checked {color: $text}
-QPushButton[look="part"] {color: $soft; padding: 4px 11px}
-QPushButton[look="part"]:hover {color: $text}
-QPushButton[look="part"]:checked {background: $blue; color: $back; border-color: $blue; font-weight: bold}
-QPushButton[look="level"] {background: $field; color: $dim; border-color: $raised; border-radius: 4px; padding: 3px 0; min-width: 27px}
-QPushButton[look="level"]:hover {color: $text; border-color: $blue}
-QPushButton[look="level"]:checked {background: $blue; color: $back; border-color: $blue; font-weight: bold}
-QPushButton[look="tab"] {background: transparent; color: $soft; border-color: transparent; font-weight: bold}
-QPushButton[look="tab"]:hover, QPushButton[look="tab"]:focus {color: $text; background: $panel}
-QPushButton[look="tab"]:checked {color: $text; background: $tint; border-color: $blue}
+QPushButton[look="main"] {font-weight: bold; padding: 7px 18px}
+QPushButton[look="go"], QPushButton[look="danger"], QPushButton[look="tab"], QPushButton[look="new"] {font-weight: bold}
+QPushButton[look="choice"] {font-weight: bold; padding: 8px 15px}
+QPushButton[look="part"] {padding: 4px 11px}
+QPushButton[look="level"] {padding: 3px 0; min-width: 27px}
 QPushButton[look="tool"] {padding: 5px 8px}
-QPushButton[look="new"] {color: $gold; border-color: $gold; font-weight: bold}
 
 QCheckBox {spacing: 7px; background: transparent}
 QCheckBox:disabled {color: $dim}
-QCheckBox::indicator, QAbstractItemView::indicator {width: 17px; height: 17px}
-QCheckBox::indicator:unchecked, QAbstractItemView::indicator:unchecked {image: url("@/check_off.png")}
+QAbstractItemView::indicator {width: 17px; height: 17px}
+QAbstractItemView::indicator:unchecked {image: url("@/check_off.png")}
 QCheckBox::indicator:unchecked:hover, QCheckBox::indicator:unchecked:focus,
 QAbstractItemView::indicator:unchecked:hover {image: url("@/check_focus.png")}
-QCheckBox::indicator:checked, QAbstractItemView::indicator:checked {image: url("@/check_on.png")}
-QCheckBox::indicator:indeterminate, QAbstractItemView::indicator:indeterminate {image: url("@/check_part.png")}
-QCheckBox::indicator:unchecked:disabled {image: url("@/check_dim.png")}
-QCheckBox::indicator:checked:disabled {image: url("@/check_on_dim.png")}
+QAbstractItemView::indicator:checked {image: url("@/check_on.png")}
+QAbstractItemView::indicator:indeterminate {image: url("@/check_part.png")}
 
 QComboBox, QSpinBox, QLineEdit {background: $field; color: $text; border: 1px solid $edge; border-radius: 5px;
                                 min-height: 26px; padding: 0 4px 0 9px; selection-background-color: $blue; selection-color: $back}
-QComboBox:hover, QSpinBox:hover, QLineEdit:hover {border-color: $edge2}
+QComboBox:hover, QSpinBox:hover, QLineEdit:hover {border-color: $edge2; background: $panel}
+QComboBox {combobox-popup: 0}
+QComboBox QAbstractItemView {padding: 4px}
+QComboBox QAbstractItemView::item {min-height: 28px; padding: 0 8px; border-radius: 4px}
+QComboBox QAbstractItemView::item:hover, QComboBox QAbstractItemView::item:selected {background: #235a83; color: $text}
 QComboBox:focus, QSpinBox:focus, QLineEdit:focus {border-color: $blue}
 QComboBox:disabled, QSpinBox:disabled, QLineEdit:disabled {color: $edge2; border-color: $surface}
 QComboBox QLineEdit {border: 0; padding: 0; min-height: 20px; background: transparent}
@@ -131,6 +116,7 @@ QFrame[look="chosen"] {background: $tint; border: 1px solid $blue; border-radius
 QFrame[look="alert"] {background: #22171a; border: 1px solid $red; border-radius: 8px}
 QFrame[look="me"] {background: #1c1b16; border: 1px solid $gold; border-radius: 8px}
 QFrame[look="float"] {background: rgba(16, 20, 24, 250); border: 1px solid $blue; border-radius: 10px}
+QFrame[look="trough"] {background: $field; border: 1px solid $surface; border-radius: 9px}
 QFrame[look="empty"] {background: transparent; border: 1px dashed $edge; border-radius: 8px}
 QLabel[look="title"] {color: $text}
 QLabel[look="soft"] {color: $soft}
@@ -139,11 +125,7 @@ QLabel[look="warn"] {color: $gold}
 #header {border: 0}
 #header QLabel {color: $soft; background: transparent}
 #header QLabel#name {color: $text}
-#header QPushButton {background: transparent; color: $soft; border: 1px solid transparent; border-radius: 6px; padding: 7px 8px}
-#header QPushButton:hover, #header QPushButton:focus {color: $text; background: $panel; border-color: $edge}
-#header QPushButton:checked {color: $text; border-color: $blue; background: $tint}
-#header QPushButton#how {background: rgba(11, 13, 15, 215); border-color: $edge}
-#header QPushButton#how:hover, #header QPushButton#how:focus, #header QPushButton#how:checked {background: $tint; border-color: $blue}
+#header QPushButton {padding: 7px 8px}
 """).replace("@", ICONS.as_posix())
 
 
@@ -190,18 +172,6 @@ def deck(button, name, size=19, dark=False):
     """Puts an icon on a button or checkbox. dark: for a gold button. -> the same button"""
     button.setIcon(spaced(name, size, dark))
     button.setIconSize(QSize(size + GAP, size))
-    return button
-
-
-def tool(name, tip=""):
-    """A small button with only an icon"""
-    button = look(QPushButton(autoDefault=False), "tool")
-    out = icon(name)
-    out.addPixmap(drawn(name, EDGE.name()), QIcon.Disabled)
-    button.setIcon(out)
-    button.setIconSize(QSize(16, 16))
-    button.setToolTip(tip)
-    button.setAccessibleName(tip)
     return button
 
 

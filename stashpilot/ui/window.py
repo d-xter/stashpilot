@@ -12,9 +12,9 @@ import cv2
 import numpy as np
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QImage, QKeySequence, QPainter, QPixmap, QShortcut
-from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QFileDialog, QFrame, QGraphicsScene,
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QComboBox, QFileDialog, QFrame, QGraphicsScene,
                                QGraphicsView, QHBoxLayout,
-                               QLabel, QMainWindow, QMessageBox, QProgressBar, QPushButton, QSlider,
+                               QLabel, QMainWindow, QMessageBox, QProgressBar, QSlider,
                                QSpinBox, QSplitter, QStackedWidget, QTableWidget, QTableWidgetItem, QVBoxLayout,
                                QWidget)
 
@@ -30,6 +30,7 @@ from .guns_page import GunsPage
 from .home_page import SECTIONS, VIEWS, HomePage, section_of
 from ..core.keys import KeyGuide
 from .maps_page import MapsPage
+from .motion import Button, Slide, Switch, confirm, enliven, veil
 from .notice import Notice, Profile
 from .quest_sync import SyncButton
 from .tour import Step, Tour
@@ -202,9 +203,9 @@ class Window(QMainWindow):
             self.edition.addItem(name)
             self.edition.setItemData(n, full, Qt.ToolTipRole)
         self.edition.setCurrentText(self.cfg["edition"])
-        self.wish = QCheckBox("Keep wishlisted", checked=self.cfg["skip_wishlist"])
+        self.wish = Switch("Keep wishlisted", checked=self.cfg["skip_wishlist"])
         self.wish.setToolTip("Keep the items that have a blue frame in the game")
-        self.tags = QCheckBox("Dogtags", checked=self.cfg["dogtags"])
+        self.tags = Switch("Dogtags", checked=self.cfg["dogtags"])
         self.tags.setToolTip("Turn off to leave dogtags out of the result")
         self.scan_bar = QWidget()               # only for the views that show the screenshot
         bar = QHBoxLayout(self.scan_bar)
@@ -212,21 +213,21 @@ class Window(QMainWindow):
         bar.setSpacing(4)
         for text, fn in (("Paste (Ctrl+V)", self.paste), ("Open…", self.open),
                          ("Copy result", self.copy), ("Save result…", self.save)):
-            b = theme.deck(QPushButton(text), text.split()[0].strip("…").lower())
+            b = theme.deck(Button(text), text.split()[0].strip("…").lower())
             b.clicked.connect(fn)
             bar.addWidget(b)
+            self.copier = b if fn == self.copy else getattr(self, "copier", None)
         bar.addStretch(1)
         for w in (theme.picture("earn"), QLabel("Flea must earn extra:"), self.threshold):
             bar.addWidget(w)
-        for w, name in ((self.wish, "wishlist"), (self.tags, "dogtags")):
+        for w in (self.wish, self.tags):
             bar.addStretch(1)
-            bar.addWidget(theme.deck(w, name))
+            bar.addWidget(w)
         self.marks = {}
         bar.addStretch(1)
-        bar.addWidget(theme.picture("hideout"))
         bar.addWidget(QLabel("Needed for:"))
         for kind, text in (("hideout", "Hideout"), ("quest", "Quests")):
-            b = self.marks[kind] = QCheckBox(text, checked=self.cfg["mark_" + kind])
+            b = self.marks[kind] = Switch(text, checked=self.cfg["mark_" + kind])
             b.setToolTip("Keep what your hideout still needs. Set your levels in the Hideout tab." if kind == "hideout" else
                          "Keep what the quests you did not complete still ask for, also later ones.\n"
                          "Sync your quests in the Quest Guide first.")
@@ -251,7 +252,7 @@ class Window(QMainWindow):
                              "or: keep ammo that reaches at least one of them")
         sliders.addWidget(self.both)
         self.pen = self.slider(sliders, "Penetration", 80, self.cfg["ammo_pen"])
-        self.flesh = QCheckBox("Keep best flesh ammo", checked=self.cfg["ammo_flesh"])
+        self.flesh = Switch("Keep best flesh ammo", checked=self.cfg["ammo_flesh"])
         self.flesh.setToolTip("Also keep the round with the highest flesh damage in its calibre,\n"
                               "even if it does not reach the sliders")
         sliders.addWidget(self.flesh)
@@ -261,7 +262,7 @@ class Window(QMainWindow):
         for text, fn in (("Fit", self.view.fit), ("100%", self.view.actual_size),
                          ("−", lambda: self.view.zoom(1 / 1.25)),
                          ("+", lambda: self.view.zoom(1.25))):
-            b = QPushButton(text)
+            b = Button(text)
             b.clicked.connect(lambda _=False, fn=fn: fn())
             zoom.addWidget(b)
         zoom.addWidget(QLabel("Scroll to zoom, drag to move, double-click to fit"))
@@ -290,7 +291,7 @@ class Window(QMainWindow):
         self.age = QLabel()
         self.age.setToolTip("tarkov.dev checks items one by one, all day long.\n"
                             "Items whose price is over 24 hours old get a note in the list.")
-        self.reload = theme.deck(QPushButton("Refresh prices"), "refresh")
+        self.reload = theme.deck(Button("Refresh prices"), "refresh")
         self.reload.clicked.connect(self.reload_prices)
         self.statusBar().addPermanentWidget(self.age)
         self.statusBar().addPermanentWidget(self.reload)
@@ -384,6 +385,7 @@ class Window(QMainWindow):
         QShortcut(QKeySequence("F1"), self, self.how.click)
         self.arrange()
         self.show_page()
+        enliven(self)
 
     # ---- the tutorial
     def tour_steps(self):
@@ -476,14 +478,14 @@ class Window(QMainWindow):
         row = QHBoxLayout(top)
         row.setContentsMargins(8, 0, 10, 0)
         row.setSpacing(2)
-        self.to_home = theme.deck(QPushButton("Home"), "home")
+        self.to_home = theme.look(theme.deck(Button("Home"), "home"), "tab")
         self.to_home.setToolTip("Back to the home screen (Alt+Home)")
         self.to_home.setFont(theme.font(15, QFont.DemiBold))
         self.to_home.setCursor(Qt.PointingHandCursor)
         self.to_home.clicked.connect(lambda: self.go("home"))
         self.name = QLabel(objectName="name")
         self.name.setFont(theme.font(21, QFont.Bold, 2.5))
-        self.name.setContentsMargins(8, 0, 18, 0)
+        self.name.setContentsMargins(8, 0, 12, 0)
         self.logo = QLabel()                    # the name in large letters, on the home screen
         sign = theme.art("wordmark.png").scaledToHeight(156, Qt.SmoothTransformation)
         sign.setDevicePixelRatio(2)
@@ -494,11 +496,12 @@ class Window(QMainWindow):
         row.addWidget(self.name)
         self.views = QButtonGroup(self)         # one tab for each view
         for n, (view, text) in enumerate(VIEWS.items()):
-            b = theme.deck(QPushButton(text, checkable=True), view)
+            b = theme.look(theme.deck(Button(text, checkable=True), view), "tab")
             b.setFont(theme.font(15, QFont.DemiBold))
             b.setCursor(Qt.PointingHandCursor)
             self.views.addButton(b, n)
             row.addWidget(b)
+        self.marker = Slide(self.views, top)
         row.addStretch()
         self.how = HelpButton()
         row.addWidget(self.how)
@@ -543,7 +546,7 @@ class Window(QMainWindow):
 
     def go(self, view):
         """Opens a view, or "home"."""
-        section = section_of(view)
+        section, old = section_of(view), veil(self.inside) if view != self.cfg["view"] else None
         if section != section_of(self.cfg["view"]):
             self.statusBar().clearMessage()     # it was about the other section
         if section:
@@ -553,18 +556,24 @@ class Window(QMainWindow):
         self.cfg["view"] = view
         self.arrange()
         self.refresh()
+        if old:
+            old.lift()
 
-    def open_section(self, section):
-        """Goes on where you were in it."""
+    def where(self, section):
+        """The view that you go on with in a section"""
         raid = self.cfg["raid"]
         view = raid and next(v for v, aim in MAP_VIEWS.items() if aim == raid.get("aim", "quests"))
-        self.go(view if raid and section_of(view) == section else self.cfg["last"].get(section) or next(iter(SECTIONS[section].tools)))
+        return view if raid and section_of(view) == section else self.cfg["last"].get(section) or next(iter(SECTIONS[section].tools))
+
+    def open_section(self, section):
+        self.go(self.where(section))
 
     def show_home(self):
         self.pages.setCurrentWidget(self.home)
         mode = self.mode.currentText()
         self.home.show_state(mode, None if self.results is None else len(self.results),
-                             len(self.cfg["quests_active"].get(MODES[mode], [])), self.cfg["raid"])
+                             len(self.cfg["quests_active"].get(MODES[mode], [])), self.cfg["raid"],
+                             {section: VIEWS[self.where(section)] for section in SECTIONS})
 
     def set_columns(self, view):
         self.columns = view
@@ -1101,6 +1110,7 @@ class Window(QMainWindow):
         if self.pic:
             QApplication.clipboard().setPixmap(self.view.pixmap())
             self.status.emit("Copied the marked image.")
+            confirm(self.copier)
 
     def save(self):
         if self.pic:
