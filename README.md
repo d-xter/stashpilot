@@ -96,8 +96,8 @@ Not in git: `settings.json` (settings and quest progress), `cache/` (downloads, 
 ## Sources
 
 Prices, quests and maps: [tarkov.dev](https://tarkov.dev). Key info, map pictures and missing quests:
-[Escape from Tarkov Wiki](https://escapefromtarkov.fandom.com). Views through sights: [eftcompare.com](https://eftcompare.com),
-loaded from that site when you look at one. Not affiliated with Battlestate Games.
+[Escape from Tarkov Wiki](https://escapefromtarkov.fandom.com). Views through sights: [eftcompare.com](https://eftcompare.com)
+by [/user/Drumsmasher17/](https://www.reddit.com/user/Drumsmasher17/) on Reddit, loaded from that site when you look at one. Not affiliated with Battlestate Games.
 
 ## License
 
