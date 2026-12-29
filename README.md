@@ -8,7 +8,7 @@ and, when you press “Sync quests”, the log files that the game writes. It do
 
 ## What it does
 
-A short tutorial plays the first time. “How does this work?” at the top of every page explains that page, and on
+A short tutorial plays the first time. “Help” at the top of every page explains that page, and on
 the home screen it can play the tutorial again.
 
 The home screen has three sections. Paste a stash screenshot anywhere and it opens in Stash.
@@ -47,7 +47,7 @@ The home screen has three sections. Paste a stash screenshot anywhere and it ope
   unlocked. “Quest guns” makes the cheapest gun that meets everything a Gunsmith quest asks for, and marks the
   parts that you cannot buy yet. Tick Sight to look through the sights that fit, with the pictures of
   [eftcompare.com](https://eftcompare.com), and pick one
-- **Sync quests** (a button on most pages): gets started, completed and failed quests from the game's logs,
+- **Sync quests** (a button at the top of every page): gets started, completed and failed quests from the game's logs,
   leaves out everything from before a reset, and shows the changes before saving them
 
 **Looting**

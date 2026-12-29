@@ -1,9 +1,9 @@
-"""“How does this work?”: what each page is for and how to use it, in a panel over that page."""
-from PySide6.QtCore import QPoint, QEvent, QSize, Qt, Signal
+"""“Help”: what each page is for and how to use it, in a panel over that page."""
+from PySide6.QtCore import QPoint, QEvent, Qt, Signal
 from PySide6.QtGui import QFont, QKeySequence, QShortcut
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QScrollArea, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QScrollArea, QVBoxLayout, QWidget
 
-from .motion import Button, slide_in, tool
+from .motion import Button, Shy, slide_in, tool
 from .theme import deck, font, look
 
 SCAN = "In the game, open your stash and press <b>Win+Shift+S</b> to take a screenshot. Then press <b>Ctrl+V</b> here."
@@ -24,14 +24,15 @@ HELP = {
         "Alt+Home brings you back here."]),
     "trader": ("Sell to traders", "Shows which trader pays the most for each item in your stash.", [
         SCAN, "Every item gets a frame in the colour of its best trader, with the price. The list on the right adds it all up.",
-        "<b>Flea must earn extra</b>: only when the flea earns this much more after its fee, an item is left for the flea.",
-        "<b>Needed for</b>: items that your hideout or a quest still takes are marked, so you do not sell them."], [
+        "<b>What to keep</b> has the settings: how much more the flea must earn before an item is left for it, and more.",
+        "There you can also mark the items that your hideout or a quest still takes, so you do not sell them."], [
         CHECK, "On keys, <b>Quest done</b> means that you completed every quest it is for. <b>Quest open</b>: one still needs it.",
-        "Double-click an item in the list to always keep it. Do it again to undo that.",
+        "Click an item in the list to read more about it. Double-click it to always keep it, and again to undo that.",
+        "The same items share a row, like ×5. The amounts are then for all of them together, only the flea price is for one.",
         "Prices are for full condition: worn armor, used meds and keys bring less."]),
     "flea": ("Sell on flea", "Shows which items earn more on the flea market than at a trader, with the fee taken off.", [
         SCAN, "Green items are worth the trouble. The number with a + is what you earn on top of the best trader.",
-        "Raise <b>Flea must earn extra</b> to only see the bigger wins."], [
+        "Raise the amount under <b>What to keep</b> to only see the bigger wins."], [
         "Prices are from the last check by tarkov.dev, not live. A ⚠ tells when one is old or there are few offers.",
         "On keys, <b>Quest done</b> means that you completed every quest it is for. <b>Quest open</b>: one still needs it.",
         "“Keep for flea” means that your level is too low to sell it there now.", CHECK]),
@@ -43,8 +44,8 @@ HELP = {
     "keys": ("Keys", "Shows what each of your keys opens, and whether it is still of use.", [
         "Take a screenshot of your keys and press <b>Ctrl+V</b>.",
         "Each key gets its map and its use: good loot, a quest, or both. The list tells what is behind the lock.",
-        "“Quest done” means that you completed every quest it is for."], [
-        "To know which quests you completed, the app needs them: press <b>Sync quests</b> at the bottom.",
+        "“Quest done” means that you completed every quest it is for. Click a key to read everything about it below the list."], [
+        "To know which quests you completed, the app needs them: press <b>Sync quests</b> at the top.",
         "Some keys look exactly the same. Then all that it could be are listed."]),
     "flips": ("Flea deals", "Lists items that cost less on the flea than a trader pays for them. Buy, sell, keep the difference.", [
         "Set the least profit you want, and how fresh the price must be.",
@@ -64,7 +65,7 @@ HELP = {
         "Quests that take nearly anything, like any food, are in this list but do not mark every item in your stash."]),
     "maps": ("Maps", "Plans a route past the quests you have on a map, and follows the raid with you.", [
         "Tick the quests you have, or press <b>Sync quests</b>, and open a map.",
-        "On the right: what to bring, and the steps in the best order. Untick quests that you are not doing now.",
+        "On the right: <b>Route</b> has the steps in the best order, <b>Bring</b> what to take with you. Under <b>Quests</b> you untick the ones that you are not doing now.",
         "Click your spawn, or an exit where you want to end. Right-click takes that back.", RAID,
         "Mark each step as done. With <b>Undo</b> or Ctrl+Z you take the last one back. <b>Skip</b> leaves a step out of this raid "
         "only, like kills you do not go for. You can bring it back at the end of the plan."], [
@@ -72,14 +73,14 @@ HELP = {
         "<b>Enter raid</b> on the same map, and one raid screenshot is enough for all of you.",
         "The route finishes one area before it goes to the next, even when that is a little longer.",
         "A blue line runs under the ground. The route only changes level at real entrances, and names them.",
-        "<b>On the way</b> adds loot stops, with a detour as big as you allow.",
-        "<b>Go on by transit</b> plans two maps in one raid.",
+        "<b>On the way</b>, under Quests, adds loot stops with a detour as big as you allow.",
+        "<b>Transit</b> plans two maps in one raid, or lets the route end at a transit.",
         "Walls and minefields are not taken into account, so look where you walk."]),
     "guide": ("Quest Guide", "Works out which raids and quests bring you the furthest.", [
         "Press <b>Sync quests</b>. It reads the log files of the game and shows what changed before it saves anything.",
-        "Choose your focus, your pace and how many raids to plan.",
+        "Choose what matters to you. Under <b>Plan settings</b>: your pace, how many raids to plan and where to start.",
         "Open a raid from the list to see its route in Maps.",
-        "Below that: the items and keys to get for your quests."], [
+        "<b>Items and keys</b> lists what to get for your quests."], [
         "It only reads files that the game writes itself. It does not touch the running game."]),
     "group": ("Group", "Shows which quests you and your friends have together. Up to five players.", [
         "One of you makes a group and sends the code to the others.",
@@ -92,7 +93,7 @@ HELP = {
         "Your name, quests, mode, and the map, spawn and extracts of your raid go through the public relay ntfy.sh, encrypted with the code. "
         "Only give the code to people you play with."]),
     "guns": ("Gun builder", "Finds the best build of a gun with the parts that you can buy now, and builds the guns that quests ask for.", [
-        "Click the loyalty level you have at each trader. You do that once.",
+        "Press <b>Your traders</b> and click the loyalty level you have at each of them. You do that once.",
         "<b>Best builds</b>: pick a gun, then what counts. <b>Meta</b> is what most experienced players build: low recoil first, "
         "ergonomics to about 50, and parts that are worth their price. Add a "
         "suppressor, a magazine size or a budget if you like.",
@@ -124,31 +125,11 @@ HELP = {
 }
 
 
-class HelpButton(Button):
-    """Keeps only its question mark when the window is too narrow for the text."""
-
+class HelpButton(Shy):
     def __init__(self):
-        super().__init__("How does this work?", checkable=True)
+        super().__init__("Help", "help", checkable=True)
         self.setObjectName("how")
-        deck(self, "help")
-        self.full = self.text()
         self.setToolTip("What this page is for and how to use it (F1)")
-        self.setFont(font(15, QFont.DemiBold))
-        self.setCursor(Qt.PointingHandCursor)
-        self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
-
-    def wide(self):
-        return self.fontMetrics().horizontalAdvance(self.full) + self.iconSize().width() + 34
-
-    def sizeHint(self):
-        return QSize(self.wide(), super().sizeHint().height())
-
-    def minimumSizeHint(self):
-        return QSize(self.iconSize().width() + 26, super().minimumSizeHint().height())
-
-    def resizeEvent(self, e):
-        super().resizeEvent(e)
-        self.setText(self.full if self.width() >= self.wide() - 6 else "")
 
 
 class HelpPanel(QFrame):

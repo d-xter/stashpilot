@@ -7,14 +7,14 @@ from PySide6.QtCore import QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QBrush, QDesktopServices, QPainter, QPen
 from PySide6.QtWidgets import (QButtonGroup, QComboBox, QCompleter, QFormLayout, QFrame, QHBoxLayout,
                                QHeaderView, QLabel, QMenu, QMessageBox, QScrollArea, QSpinBox, QSplitter,
-                               QStackedWidget, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget, QWidgetAction)
+                               QStackedWidget, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from ..core.guide import FOCUS, PACES, Guide, Options, count_of, hours_of
 from .map_view import MapView
 from ..core.planner import Plan
-from .motion import Button, Check, Hover, Slide, mix
+from .motion import Button, Check, Hover, Parts, Slide, mix, popover
 from .quest_panels import PlanPanel
-from .theme import BLUE, DIM, EDGE2, GOLD, GREEN, PANEL, RAISED, SOFT, SURFACE, TINT, deck, icon, look, picture
+from .theme import BLUE, DIM, EDGE2, GOLD, GREEN, PANEL, RAISED, SOFT, SURFACE, TINT, deck, icon, look
 
 BEST = "Best map"
 GROUPS = {"done": ("Finish without a raid", "Everything left can be bought or handed in right away"),
@@ -139,23 +139,10 @@ class GuidePage(QWidget):
         self.first = QComboBox()
         self.first.addItem(BEST)
         self.first.setToolTip("Which map to play first. The raids after it follow from that")
-        self.more = deck(Button("Settings"), "settings")
-        look(self.more, "menu")
-        self.more.setMenu(self.settings_menu())
+        self.more = deck(Button("Plan settings"), "settings")
+        popover(self.more, self.settings())
         bar = QHBoxLayout()
         bar.setSpacing(4)
-        for name, text, w in (("filter", "What matters:", self.focus), ("", "", self.goal),
-                              ("layers", "Raids to plan:", self.raids), ("start", "Start on:", self.first),
-                              ("", "", self.more)):
-            if text:
-                bar.addWidget(picture(name))
-                bar.addWidget(QLabel(text))
-            bar.addWidget(w)
-        self.sync = deck(Button("Sync quests"), "sync")
-        self.sync.setToolTip(quests.sync.toolTip())
-        self.sync.clicked.connect(quests.sync.click)
-        bar.addWidget(self.sync)
-        bar.addStretch()
         self.tabs, self.tab_bar = QButtonGroup(self), QHBoxLayout()
         self.tab_bar.setSpacing(3)
         for n, (name, text) in enumerate((("raids", "Raids"), ("wishlist", "Priorities"), ("keys", "Items and keys"))):
@@ -164,6 +151,11 @@ class GuidePage(QWidget):
             self.tabs.addButton(b, n)
             self.tab_bar.addWidget(b)
         bar.addLayout(self.tab_bar)
+        bar.addStretch()
+        for w in (QLabel("What matters:"), self.focus, self.goal):
+            bar.addWidget(w)
+        bar.addSpacing(6)
+        bar.addWidget(self.more)
         self.marker = Slide(self.tabs, self)
 
         self.info = QLabel(wordWrap=True, textFormat=Qt.RichText)
@@ -191,7 +183,7 @@ class GuidePage(QWidget):
         self.goal.setVisible(cfg["guide_focus"] == "Aim for one quest")
 
     # ---- parts of the page
-    def settings_menu(self):
+    def settings(self):
         c = self.cfg
         self.pace = QComboBox()
         self.pace.addItems(PACES)
@@ -204,7 +196,7 @@ class GuidePage(QWidget):
         self.keys.setToolTip("Steps behind a dearer key are left out, until you tick the key under “Items and keys”")
         panel = QWidget()
         form = QFormLayout(panel)
-        for text, w in (("How you move", self.pace), ("Quests in one raid, at most", self.most),
+        for text, w in (("Raids to plan", self.raids), ("Start on", self.first), ("How you move", self.pace), ("Quests in one raid, at most", self.most),
                         ("Scavs you usually kill in a raid", self.scavs),
                         ("PMCs you usually kill in a raid", self.pmcs), ("Buy keys up to", self.keys)):
             form.addRow(text, w)
@@ -214,11 +206,7 @@ class GuidePage(QWidget):
         self.pace.currentTextChanged.connect(self.setting)
         for w in (self.most, self.scavs, self.pmcs, self.keys):
             w.valueChanged.connect(self.setting)
-        menu = QMenu(self)
-        action = QWidgetAction(menu)
-        action.setDefaultWidget(panel)
-        menu.addAction(action)
-        return menu
+        return panel
 
     def raids_page(self):
         self.list = QVBoxLayout()
@@ -233,6 +221,9 @@ class GuidePage(QWidget):
         self.view.key_moved.connect(lambda way: self.show_stop(self.stop + way))
         self.view.key_closed.connect(lambda: self.show_stop(0))
         self.text = PlanPanel()
+        self.text.above = self.text.part = "why"
+        self.parts = Parts({"why": "Why this raid", "bring": "Bring", "route": "Route"})
+        self.parts.picked.connect(self.text.show_part)
         self.text.stop_clicked.connect(self.show_stop)
         self.open_map = Button("Open this raid in Maps")
         self.open_map.setToolTip("Opens the map with only the quests of this raid switched on.\n"
@@ -242,6 +233,7 @@ class GuidePage(QWidget):
         right = QWidget()
         box = QVBoxLayout(right)
         box.setContentsMargins(0, 0, 0, 0)
+        box.addWidget(self.parts)
         box.addWidget(self.text, 1)
         box.addWidget(self.open_map)
         split = QSplitter()
@@ -417,7 +409,7 @@ class GuidePage(QWidget):
         self.info.setText(f"<span style='font-size:17px'><b>Quest Guide</b></span><br>{text}")
         self.stack.setEnabled(False)
         self.fill_cards()
-        self.text.clear()
+        self.text.say("")
         self.tree.clear()
         self.items.clear()
 
@@ -508,7 +500,7 @@ class GuidePage(QWidget):
         for card in self.cards:
             card.select(card.n == n)
         if not self.cards:
-            self.text.clear()
+            self.text.say("")
             return
         raid = self.route.raids[n]
         self.view.open(raid.place.lower().replace(" ", "-"))
@@ -516,7 +508,7 @@ class GuidePage(QWidget):
         if n in self.details:
             self.show_detail()
             return
-        self.text.setHtml("<h3>Working out the route…</h3>")
+        self.text.say("<h3>Working out the route…</h3>")
         if n in self.busy:
             return
         self.busy.add(n)
@@ -539,7 +531,7 @@ class GuidePage(QWidget):
         self.busy.discard(n)
         if error:
             if n == self.chosen:
-                self.text.setHtml("<b>Could not make a route</b><br>" + e(error))
+                self.text.say("<b>Could not make a route</b><br>" + e(error))
             return
         self.details[n] = detail
         self.cards[n].show_time(detail[1])
@@ -566,6 +558,8 @@ class GuidePage(QWidget):
         plan, minutes, loot, bosses = self.details[self.chosen]
         raid, o, book = self.route.raids[self.chosen], self.options, self.quests.book
         self.draw_map(plan)
+        for key, name, n in (("bring", "Bring", len(plan.bring)), ("route", "Route", len(plan.stops))):
+            self.parts.buttons[key].setText(f"{name}  {n}" if n else name)
         line = "<p style='margin:3px 0'>{}</p>".format
         stops = lambda ns: f"stop{'s' * (len(ns) != 1)} " + ", ".join(
             f"<a style='color:#5eb3ff;text-decoration:none' href='#{n}'>{n}</a>" for n in ns[:6]) + "…" * (len(ns) > 6)
@@ -583,7 +577,6 @@ class GuidePage(QWidget):
             out.append(line(f"<b style='color:#5eb3ff'>Take the transit:</b> {e(q.name)} goes on to "
                             f"{e(', '.join(m for m in q.maps if m != raid.place))} in the same raid"))
 
-        out.append("<h3>Why this raid</h3>")
         for title, quests in (("Finishes", raid.finishes), ("Finishes, once you hand in the items", raid.hand_in)):
             if quests:
                 out.append(line(f"<b style='color:#70d67a'>{title}:</b> {names(quests)}"))

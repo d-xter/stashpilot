@@ -78,7 +78,7 @@ class FlipsPage(QWidget):
         self.earlier = Switch("Also cheap earlier today", checked=cfg["flip_earlier"])
         self.earlier.setToolTip("Items that were below the trader price in the last 24 hours, but not at the last check.\n"
                                 "Cheap offers often come back, so they are worth a look.")
-        self.worn = Switch("Keys, armor, guns, meds…", checked=cfg["flip_worn"])
+        self.worn = Switch("Keys, armor, guns and meds too", checked=cfg["flip_worn"])
         self.worn.setToolTip("Items that wear out or get used up. A cheap one is often damaged or nearly empty,\n"
                              "and the trader then pays less than shown here.")
         self.search = QLineEdit(placeholderText="Search…", clearButtonEnabled=True)

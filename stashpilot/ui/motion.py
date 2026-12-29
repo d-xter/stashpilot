@@ -5,14 +5,15 @@ Everything glides in a fraction of a second, and stands still when Windows has i
 import ctypes
 import sys
 
-from PySide6.QtCore import QEasingCurve, QEvent, QPointF, QRect, QRectF, QSize, Qt, QTimer, QVariantAnimation
-from PySide6.QtGui import QColor, QCursor, QIcon, QPainter, QPen
-from PySide6.QtWidgets import (QAbstractItemView, QAbstractScrollArea, QCheckBox, QComboBox, QGraphicsView, QListView, QPushButton,
+from PySide6.QtCore import QEasingCurve, QEvent, QPointF, QRect, QRectF, QSize, Qt, QTimer, QVariantAnimation, Signal
+from PySide6.QtGui import QColor, QCursor, QFont, QIcon, QPainter, QPen
+from PySide6.QtWidgets import (QAbstractItemView, QAbstractScrollArea, QButtonGroup, QCheckBox, QComboBox, QFrame, QHBoxLayout, QMenu,
+                               QSizePolicy, QWidgetAction, QGraphicsView, QListView, QPushButton,
                                QTreeWidget, QWidget)
 from shiboken6 import isValid
 
 from .theme import (BACK, BLUE, DIM, EDGE, EDGE2, FIELD, GAP, GOLD, GREEN, RAISED, RED, SOFT, SURFACE, TEXT, TINT, icon,
-                    look, spaced)
+                    deck, font, look, spaced)
 
 IN, OUT, SLIDE = 110, 220, 210      # ms: the mouse comes, the mouse leaves, something moves
 
@@ -188,6 +189,67 @@ def tool(name, tip=""):
     button.setToolTip(tip)
     button.setAccessibleName(tip)
     return button
+
+
+class Shy(Button):
+    """Keeps only its icon when the window is too narrow for the text."""
+
+    def __init__(self, text, sign, **kw):
+        super().__init__(text, **kw)
+        self.full = text
+        deck(self, sign)
+        self.setFont(font(15, QFont.DemiBold))
+        self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
+
+    def wide(self):
+        return self.fontMetrics().horizontalAdvance(self.full) + self.iconSize().width() + 30
+
+    def sizeHint(self):
+        return QSize(self.wide(), super().sizeHint().height())
+
+    def minimumSizeHint(self):
+        return QSize(self.iconSize().width() + 20, super().minimumSizeHint().height())
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self.setText(self.full if self.width() >= self.wide() - 6 else "")
+
+
+class Parts(QFrame):
+    """A row of buttons to choose which part of something you see. parts: {key: name}"""
+    picked = Signal(str)
+
+    def __init__(self, parts):
+        super().__init__()
+        look(self, "trough")
+        self.group, self.buttons = QButtonGroup(self), {}
+        row = QHBoxLayout(self)
+        row.setContentsMargins(3, 3, 3, 3)
+        row.setSpacing(3)
+        marker = Slide(self.group, self, solid=True)
+        for key, name in parts.items():
+            b = self.buttons[key] = look(Button(name, checkable=True, checked=not self.buttons), "part")
+            self.group.addButton(b)
+            row.addWidget(b, 1)
+            marker.watch(b)
+            b.clicked.connect(lambda _=False, key=key: self.picked.emit(key))
+
+    def now(self):
+        return next(key for key, b in self.buttons.items() if b.isChecked())
+
+    def choose(self, key):
+        """Without a signal"""
+        self.buttons[key].setChecked(True)
+
+
+def popover(button, inside):
+    """Makes this button open a small panel with settings."""
+    look(button, "menu")
+    menu = QMenu(button)
+    action = QWidgetAction(menu)
+    action.setDefaultWidget(inside)
+    menu.addAction(action)
+    button.setMenu(menu)
 
 
 def confirm(button, text="Copied"):

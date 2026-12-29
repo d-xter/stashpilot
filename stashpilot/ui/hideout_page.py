@@ -11,7 +11,6 @@ from ..core import needs, scan
 from ..core.guide import MONEY, ROUBLES
 from .flips_page import Cell
 from .motion import Button, Check, Switch
-from .quest_sync import SyncButton
 from .theme import GOLD, GREEN, SOFT, icon, look
 
 HEADERS = ["Item", "Needed", "In last scan", "Found in raid", "Flea price each", "Needed for"]
@@ -92,7 +91,8 @@ class HideoutPage(QWidget):
 
         self.kind = QComboBox()
         self.kind.addItems(SHOW)
-        self.soon = Switch("Only for the next level and the quests I have now")
+        self.soon = Switch("Only what I can use now")
+        self.soon.setToolTip("Only for the next level of each station and the quests you have now")
         self.search = QLineEdit(placeholderText="Search an item, station or quest…", clearButtonEnabled=True)
         self.search.setMaximumWidth(280)
         self.search.addAction(icon("search"), QLineEdit.LeadingPosition)
@@ -100,7 +100,6 @@ class HideoutPage(QWidget):
         bar.addWidget(self.kind)
         bar.addWidget(self.soon)
         bar.addStretch()
-        bar.addWidget(SyncButton(quests))
         bar.addWidget(self.search)
         self.info = QLabel(wordWrap=True)
         self.table = QTableWidget(0, len(HEADERS))

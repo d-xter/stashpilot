@@ -12,7 +12,7 @@ import cv2
 import numpy as np
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QImage, QKeySequence, QPainter, QPixmap, QShortcut
-from PySide6.QtWidgets import (QApplication, QButtonGroup, QComboBox, QFileDialog, QFrame, QGraphicsScene,
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QComboBox, QFileDialog, QFrame, QGraphicsScene, QHeaderView,
                                QGraphicsView, QHBoxLayout,
                                QLabel, QMainWindow, QMessageBox, QProgressBar, QSlider,
                                QSpinBox, QSplitter, QStackedWidget, QTableWidget, QTableWidgetItem, QVBoxLayout,
@@ -30,7 +30,7 @@ from .guns_page import GunsPage
 from .home_page import SECTIONS, VIEWS, HomePage, section_of
 from ..core.keys import KeyGuide
 from .maps_page import MapsPage
-from .motion import Button, Slide, Switch, confirm, enliven, veil
+from .motion import Button, Shy, Slide, Switch, confirm, enliven, popover, veil
 from .notice import Notice, Profile
 from .quest_sync import SyncButton
 from .tour import Step, Tour
@@ -60,7 +60,7 @@ LABELS = {"trader": "Sell to trader", "noprice": "No flea price", "later": "Keep
           "hideout": "Needed for hideout", "quest": "Needed for quest",
           "gun": "Check gun", "key": "Key", "unknown": "Check"}
 ORDER = list(LABELS)
-HEADERS = ["Item", "Do", "Trader", "Flea price", "After fee", "Extra on flea", "Note"]
+HEADERS = ["Item", "Do", "Trader pays", "Flea price", "Flea after fee", "Extra on flea", "Note"]
 AMMO_HEADERS = ["Ammo", "Do", "Trader pays", "Stacks", "Rounds", "Damage", "Pen.", "Note"]
 KEY_HEADERS = ["Key", "Map", "Use", "Your quests", "Quests", "Opens", "Behind the lock", "Flea price"]
 KEY_ORDER = ["loot", "both", "quest", "access", "unknown", "poor", "done", "nolock"]
@@ -203,38 +203,42 @@ class Window(QMainWindow):
             self.edition.addItem(name)
             self.edition.setItemData(n, full, Qt.ToolTipRole)
         self.edition.setCurrentText(self.cfg["edition"])
-        self.wish = Switch("Keep wishlisted", checked=self.cfg["skip_wishlist"])
+        self.wish = Switch("Keep what is on my wishlist", checked=self.cfg["skip_wishlist"])
         self.wish.setToolTip("Keep the items that have a blue frame in the game")
-        self.tags = Switch("Dogtags", checked=self.cfg["dogtags"])
+        self.tags = Switch("Show dogtags", checked=self.cfg["dogtags"])
         self.tags.setToolTip("Turn off to leave dogtags out of the result")
         self.scan_bar = QWidget()               # only for the views that show the screenshot
         bar = QHBoxLayout(self.scan_bar)
         bar.setContentsMargins(0, 0, 0, 0)
         bar.setSpacing(4)
-        for text, fn in (("Paste (Ctrl+V)", self.paste), ("Open…", self.open),
-                         ("Copy result", self.copy), ("Save result…", self.save)):
-            b = theme.deck(Button(text), text.split()[0].strip("…").lower())
-            b.clicked.connect(fn)
-            bar.addWidget(b)
-            self.copier = b if fn == self.copy else getattr(self, "copier", None)
-        bar.addStretch(1)
-        for w in (theme.picture("earn"), QLabel("Flea must earn extra:"), self.threshold):
-            bar.addWidget(w)
-        for w in (self.wish, self.tags):
-            bar.addStretch(1)
-            bar.addWidget(w)
         self.marks = {}
-        bar.addStretch(1)
-        bar.addWidget(QLabel("Needed for:"))
-        for kind, text in (("hideout", "Hideout"), ("quest", "Quests")):
+        for kind, text in (("hideout", "Keep what my hideout needs"), ("quest", "Keep what my quests need")):
             b = self.marks[kind] = Switch(text, checked=self.cfg["mark_" + kind])
             b.setToolTip("Keep what your hideout still needs. Set your levels in the Hideout tab." if kind == "hideout" else
                          "Keep what the quests you did not complete still ask for, also later ones.\n"
-                         "Sync your quests in the Quest Guide first.")
+                         "Press Sync quests at the top first.")
             b.toggled.connect(self.refresh)
-            bar.addSpacing(4)
-            bar.addWidget(b)
-        bar.addStretch(6)       # the groups stand closer together in a small window
+        rules = QWidget()
+        inside = QVBoxLayout(rules)
+        inside.setContentsMargins(14, 12, 14, 12)
+        inside.setSpacing(11)
+        for w in (*self.marks.values(), self.wish, self.tags):
+            inside.addWidget(w)
+        self.flea_rule = QWidget()
+        line = QHBoxLayout(self.flea_rule)
+        line.setContentsMargins(0, 2, 0, 0)
+        line.addWidget(QLabel("Sell on the flea if it earns at least"))
+        line.addWidget(self.threshold)
+        line.addWidget(QLabel("more"))
+        inside.addWidget(self.flea_rule)
+        self.rules = theme.deck(Button("What to keep"), "settings")
+        popover(self.rules, rules)
+        self.copier = self.action("Copy result", "copy", self.copy)
+        bar.addWidget(self.action("New scan (Ctrl+V)", "paste", self.paste))
+        bar.addWidget(self.action("Open a picture", "open", self.open))
+        bar.addStretch()
+        for w in (self.copier, self.action("Save result", "save", self.save), self.rules):
+            bar.addWidget(w)
 
         self.view = ImageView()
         area = QWidget()
@@ -259,7 +263,7 @@ class Window(QMainWindow):
         left.addWidget(self.ammo_bar)
         left.addWidget(self.view, 1)
         zoom = QHBoxLayout()
-        for text, fn in (("Fit", self.view.fit), ("100%", self.view.actual_size),
+        for text, fn in (("Fit", self.view.fit),
                          ("−", lambda: self.view.zoom(1 / 1.25)),
                          ("+", lambda: self.view.zoom(1.25))):
             b = Button(text)
@@ -273,7 +277,7 @@ class Window(QMainWindow):
         self.table.setEditTriggers(QTableWidget.NoEditTriggers)
         self.table.setSelectionBehavior(QTableWidget.SelectRows)
         self.set_columns(self.scan_view)
-        self.table.horizontalHeader().setStretchLastSection(True)
+        self.table.horizontalHeader().setStretchLastSection(False)
         self.table.verticalHeader().hide()
         self.table.horizontalHeader().setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
         self.table.setToolTip("Double-click an item to always keep it, or to undo that")
@@ -283,11 +287,14 @@ class Window(QMainWindow):
         box = QVBoxLayout(side)
         box.addWidget(self.total)
         box.addWidget(self.table)
-        box.addWidget(QLabel("Double-click an item to always keep it, or to undo that."))
+        self.detail = theme.look(QLabel(wordWrap=True, textFormat=Qt.RichText), "soft")
+        box.addWidget(self.detail)
+        self.table.currentCellChanged.connect(self.show_detail)
+        self.show_detail(-1)
         split = QSplitter()
         split.addWidget(area)
         split.addWidget(side)
-        split.setSizes([900, 600])
+        split.setSizes([860, 640])
         self.age = QLabel()
         self.age.setToolTip("tarkov.dev checks items one by one, all day long.\n"
                             "Items whose price is over 24 hours old get a note in the list.")
@@ -312,7 +319,7 @@ class Window(QMainWindow):
         self.maps = MapsPage(self.status.emit, self.cfg, self.save_settings,
                              lambda: {r.item.id for r in self.results or [] if r.item}, self.level.value)
         self.sync = SyncButton(self.maps.quests)
-        self.statusBar().insertPermanentWidget(0, self.sync)
+        self.sync_place.addWidget(self.sync)
         self.again = False                  # start again after closing
         self.updates = Updates(self, self.cfg, self.save_settings, self.start_again)
         self.statusBar().insertPermanentWidget(0, self.updates.button)
@@ -352,6 +359,8 @@ class Window(QMainWindow):
         self.pages.addWidget(self.group_page)
         self.pages.addWidget(self.hideout)
         self.pages.addWidget(self.guns)
+        self.blank = self.first_scan()
+        self.pages.addWidget(self.blank)
         lay.addWidget(self.pages, 1)
         self.setCentralWidget(root)
 
@@ -402,9 +411,9 @@ class Window(QMainWindow):
             Step(self.scan_view, "One screenshot, many answers", "Switch between these tabs to see what to sell to a trader "
                  "or on the flea, which ammo to keep and what your keys open. Flea deals works without a screenshot.",
                  lambda: [b for b in self.views.buttons() if b.isVisible()]),
-            Step("guide", "Get your quests in", "Press <b>Sync quests</b> to read them from the game's log files, so you do "
+            Step("guide", "Get your quests in", "Press <b>Sync quests</b>, on any page, to read them from the game's log files, so you do "
                  "not have to tick them one by one. The Quest Guide then plans your best next raids.",
-                 lambda: [self.planner.sync]),
+                 lambda: [self.sync]),
             Step("maps", "Follow your route", "Pick a map to see a route past your quests and what to bring. Press "
                  "<b>Enter raid</b> when you go in, and mark each step as done on the way.", lambda: [self.pages]),
             Step("group", "Play with friends", "Make a group and send them the code. Up to five of you see which quests you "
@@ -478,9 +487,8 @@ class Window(QMainWindow):
         row = QHBoxLayout(top)
         row.setContentsMargins(8, 0, 10, 0)
         row.setSpacing(2)
-        self.to_home = theme.look(theme.deck(Button("Home"), "home"), "tab")
+        self.to_home = theme.look(Shy("Home", "home"), "tab")
         self.to_home.setToolTip("Back to the home screen (Alt+Home)")
-        self.to_home.setFont(theme.font(15, QFont.DemiBold))
         self.to_home.setCursor(Qt.PointingHandCursor)
         self.to_home.clicked.connect(lambda: self.go("home"))
         self.name = QLabel(objectName="name")
@@ -503,6 +511,9 @@ class Window(QMainWindow):
             row.addWidget(b)
         self.marker = Slide(self.views, top)
         row.addStretch()
+        self.sync_place = QHBoxLayout()         # made later: it needs the quests
+        row.addLayout(self.sync_place)
+        row.addSpacing(4)
         self.how = HelpButton()
         row.addWidget(self.how)
         row.addSpacing(8)
@@ -539,8 +550,9 @@ class Window(QMainWindow):
                 b.show()
             if key == view:
                 b.setChecked(True)
-        self.scan_bar.setVisible(view not in PAGES)
-        self.sync.setVisible(view in ("home", "trader", "flea", "keys"))
+        self.scan_bar.setVisible(view not in PAGES and self.img is not None)
+        self.rules.setVisible(view != "keys")
+        self.flea_rule.setVisible(view != "ammo")
         edge = 0 if view == "home" else 9
         self.inside.layout().setContentsMargins(edge, edge, edge, 0 if view == "home" else 4)
 
@@ -578,13 +590,71 @@ class Window(QMainWindow):
     def set_columns(self, view):
         self.columns = view
         headers, widths = {
-            "ammo": (AMMO_HEADERS, (165, 85, 130, 58, 65, 80, 48)),
-            "keys": (KEY_HEADERS, (155, 95, 100, 190, 120, 150, 230))}.get(
-                view, (HEADERS, (170, 130, 125, 80, 70, 85)))
+            "ammo": (AMMO_HEADERS, (0, 60, 125, 0, 62, 82, 45, 80)),
+            "keys": (KEY_HEADERS, (0, 90, 92, 135, 0, 0, 115, 0)),
+            "flea": (HEADERS, (0, 100, 0, 80, 100, 95, 75))}.get(
+                view, (HEADERS, (0, 105, 125, 0, 105, 0, 85)))
         self.table.setColumnCount(len(headers))
         self.table.setHorizontalHeaderLabels(headers)
-        for col, width in enumerate(widths):
-            self.table.setColumnWidth(col, width)
+        head = self.table.horizontalHeader()
+        for col, width in enumerate(widths):        # 0: not shown, only in the text below the list
+            self.table.setColumnHidden(col, bool(col and not width))
+            head.setSectionResizeMode(col, QHeaderView.Interactive if col else QHeaderView.Stretch)
+            if width:
+                self.table.setColumnWidth(col, width)
+
+    def action(self, text, sign, fn):
+        b = theme.deck(Button(text), sign)
+        b.clicked.connect(lambda _=False: fn())
+        return b
+
+    def first_scan(self):
+        """What the scan pages show before the first screenshot"""
+        card = theme.look(QFrame(), "card")
+        card.setFixedWidth(560)
+        self.scan_title = QLabel()
+        self.scan_title.setFont(theme.font(28, QFont.Bold, 1))
+        self.scan_steps = QLabel(wordWrap=True, textFormat=Qt.RichText)
+        paste = theme.look(theme.deck(Button("Paste screenshot"), "paste", dark=True), "main")
+        paste.clicked.connect(lambda _=False: self.paste())
+        self.scan_trouble = theme.look(QLabel(wordWrap=True), "warn")
+        self.scan_trouble.hide()
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        row.addWidget(paste)
+        row.addWidget(self.action("Open a picture", "open", self.open))
+        row.addStretch()
+        inside = QVBoxLayout(card)
+        inside.setContentsMargins(32, 28, 32, 28)
+        inside.setSpacing(16)
+        for w in (self.scan_title, self.scan_steps):
+            inside.addWidget(w)
+        inside.addLayout(row)
+        inside.addWidget(self.scan_trouble)
+        page = QWidget()
+        middle = QVBoxLayout(page)
+        middle.addWidget(card, 0, Qt.AlignCenter)
+        return page
+
+    def show_scan(self):
+        """The screenshot with its list, or how to make one"""
+        self.pages.setCurrentIndex(0) if self.img is not None else self.pages.setCurrentWidget(self.blank)
+        title, what, get = {"ammo": ("Scan your ammo", "your ammo case or stash", "which rounds to keep"),
+                            "keys": ("Scan your keys", "your keys", "what each of them opens"),
+                            "flea": ("Scan your stash", "your stash", "what earns more on the flea")}.get(
+                                self.cfg["view"], ("Scan your stash", "your stash", "which trader pays the most"))
+        self.scan_title.setText(title)
+        self.scan_steps.setText("<table cellspacing=0 cellpadding=5 style='font-size: 15px'>" + "".join(
+            f"<tr><td style='color:#f5c542'><b>{n}</b>&nbsp;</td><td>{text}</td></tr>" for n, text in enumerate((
+                f"In the game, open {what}", "Press <b>Win+Shift+S</b> and drag a box around the items",
+                f"Come back here, press <b>Ctrl+V</b> and see {get}"), 1)) + "</table>")
+        self.scan_trouble.hide()
+
+    def show_detail(self, row, *_):
+        """Everything about the row you clicked, also what has no column of its own"""
+        cell = self.table.item(row, 0)
+        tip = cell.data(Qt.UserRole) if cell else ""
+        self.detail.setText(tip or "Click an item to read more about it. Double-click it to always keep it, or to undo that.")
 
     @staticmethod
     def slider(layout, name, top, value):
@@ -616,6 +686,8 @@ class Window(QMainWindow):
             self.take(md.urls())
         else:
             self.status.emit("There is no image on the clipboard.")
+            self.scan_trouble.setText("There is no picture to paste yet. Press Win+Shift+S in the game first.")
+            self.scan_trouble.show()
 
     def open(self):
         path, _ = QFileDialog.getOpenFileName(self, "Open screenshot", "",
@@ -661,6 +733,9 @@ class Window(QMainWindow):
         self.view.show_panel("Scanning, please wait…", "")
         if show and self.cfg["view"] in PAGES:     # go where the result will appear
             self.go(self.scan_view)
+        elif self.cfg["view"] not in PAGES:
+            self.arrange()
+            self.show_scan()
         self.status.emit("Loading prices…")
         threading.Thread(target=self.work, daemon=True,
                          args=(self.job, img, MODES[self.mode.currentText()])).start()
@@ -771,7 +846,9 @@ class Window(QMainWindow):
         if self.show_page():
             return
         self.scan_view = c["view"]
-        self.pages.setCurrentIndex(0)
+        self.show_scan()
+        self.show_detail(-1)
+        self.table.clearSelection()
         ammo = c["view"] == "ammo"
         self.ammo_bar.setVisible(ammo)
         if c["view"] != self.columns:
@@ -825,15 +902,14 @@ class Window(QMainWindow):
                           *[v for v in ORDER if v not in ("trader", "unknown", "none", "keep")]] \
             if ammo else ORDER
         shown = [r for r in self.results if r.verdict != "ignored"]
-        groups = {}         # stacks of the same ammo share a row
+        groups = {}         # the same items share a row
         for r in shown:
-            same = r.item and r.item.is_ammo
-            groups.setdefault((r.item.id, r.verdict) if same else id(r), []).append(r)
+            groups.setdefault((r.item.id, r.verdict) if r.item else id(r), []).append(r)
 
         def rank(g):
             r = g[0]
             return (order.index(r.verdict), best.index(r.item.trader) if r.verdict == "trader" else 0,
-                    -((r.extra or 0) if flea else r.item.pen if ammo and r.verdict == "keep"
+                    -(sum(x.extra or 0 for x in g) if flea else r.item.pen if ammo and r.verdict == "keep"
                       else sum(x.value for x in g)) if r.item else 0)
 
         groups = sorted(groups.values(), key=rank)
@@ -846,17 +922,22 @@ class Window(QMainWindow):
             cells = [i.name if i else f"“{r.slot.text}”", LABELS[r.verdict],
                      f"{i.trader} {sum(x.value for x in g):,}" if i and i.trader else "",
                      f"{i.flea:,}" if r.net is not None else "",
-                     f"{r.net:,}" if r.net is not None else "",
-                     f"{r.extra:+,}" if r.net is not None else "", notes]
+                     f"{sum(x.net or 0 for x in g):,}" if r.net is not None else "",
+                     f"{sum(x.extra or 0 for x in g):+,}" if r.net is not None else "", notes]
             rounds = sum(x.count for x in g) if i else 0
             if i and i.is_ammo and not ammo and rounds > 1:
                 cells[0] += f" ×{rounds:,}" + (f" ({len(g)} stacks)" if len(g) > 1 else "")
+            elif len(g) > 1 and not ammo:
+                cells[0] = f"{len(g)}× {cells[0]}"
             if ammo:
                 cells[3:6] = [str(len(g)), "", "", ""]
             if ammo and i:
                 unread = any(x.slot.count is None for x in g)
                 cells[4:7] = [f"{rounds:,}" + "+?" * unread, str(i.total_damage) + (
                     f" ({i.pellets}×{i.damage})" if i.pellets > 1 else ""), str(i.pen)]
+            about = "<qt><b>" + html.escape(cells[0]) + "</b><br>" + " · ".join(
+                f"{h}: {html.escape(t)}" for h, t in list(zip(AMMO_HEADERS if ammo else HEADERS, cells))[1:-1] if t) + (
+                f"<br><span style='color:#f5c542'>{html.escape(notes)}</span>" if notes else "") + "</qt>"
             for col, text in enumerate(cells):
                 cell = QTableWidgetItem(text)
                 if col == 1 and r.verdict in scan.COLORS:
@@ -867,7 +948,9 @@ class Window(QMainWindow):
                     cell.setForeground(QColor(*scan.FLEA_COLOR))
                 if col == 2 and r.verdict == "trader":
                     theme.paint_cell(cell, scan.trader_color(i.trader))
-                cell.setToolTip(notes)
+                cell.setToolTip(about)
+                if not col:
+                    cell.setData(Qt.UserRole, about)
                 if quests and col == len(cells) - 1:
                     cell.setForeground(QColor(*scan.QUEST_TAGS[r.quest_mark]))
                 if col == 1 and r.verdict in scan.NEEDED:
@@ -1064,7 +1147,7 @@ class Window(QMainWindow):
             r, i, k = g[0], g[0].item, g[0].key
             name = i.name if i else f"“{r.slot.text}”"
             if len(g) > 1:
-                name += f" ×{len(g)}"
+                name = f"{len(g)}× {name}"
             if i and i.id in self.cfg["keep"]:
                 name += " (kept)"
             if r.verdict == "key":
@@ -1078,6 +1161,8 @@ class Window(QMainWindow):
             for col, text in enumerate(cells):
                 cell = QTableWidgetItem(text)
                 cell.setToolTip("<qt>" + html.escape(tip).replace("\n", "<br>") + "</qt>")
+                if not col:
+                    cell.setData(Qt.UserRole, cell.toolTip())
                 if col == 2:
                     theme.paint_cell(cell, scan.KEY_COLORS[r.key_use] if r.verdict == "key" else scan.COLORS["unknown"])
                 elif col == 3 and r.verdict == "key":

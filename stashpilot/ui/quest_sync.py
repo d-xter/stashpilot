@@ -9,8 +9,8 @@ from PySide6.QtWidgets import (QApplication, QDialog, QDialogButtonBox, QFileDia
 
 from ..core import gamelog, prices
 from ..core.keys import API_TTL, _values
-from .motion import Button, enliven
-from .theme import GOLD, deck, look
+from .motion import Shy, enliven
+from .theme import GOLD, look
 
 TITLE = "Sync quests"
 
@@ -83,12 +83,11 @@ class SyncDialog(QDialog):
         return out
 
 
-class SyncButton(Button):
-    """The same button for every page that gets better with your quests. panel: the QuestPanel"""
+class SyncButton(Shy):
+    """At the top of every page. panel: the QuestPanel"""
 
-    def __init__(self, panel, text=TITLE):
-        super().__init__(text)
-        deck(self, "sync")
+    def __init__(self, panel):
+        super().__init__(TITLE, "sync")
         self.setToolTip("Gets started and completed quests from the game's own log files.\n"
                         "You see what changes before anything is saved.")
         self.clicked.connect(lambda: panel.syncer.start(self.window()))

@@ -28,8 +28,7 @@ class RaidList(QWidget):
     wanted = Signal(str)                # quest to show on the map
     died = Signal(str, bool)            # id of a player in your group, dead or alive again
 
-    def __init__(self, sync):
-        """sync: the button that syncs your quests"""
+    def __init__(self):
         super().__init__()
         self.title = QLabel(wordWrap=True)
         self.tree = tree("Quest", "Trader")
@@ -44,7 +43,6 @@ class RaidList(QWidget):
         self.group.hide()
         top = QHBoxLayout()
         top.addWidget(self.title, 1)
-        top.addWidget(sync, 0, Qt.AlignTop)
         top.addWidget(self.group, 0, Qt.AlignTop)
         box.addLayout(top)
         box.addWidget(self.tree, 1)
@@ -109,9 +107,9 @@ class RaidList(QWidget):
             total += 1
             on += i.checkState(0) == Qt.Checked
             i.setForeground(0, DIM if i.checkState(0) != Qt.Checked else BLUE if i.data(0, Qt.UserRole) in self.theirs else GOLD)
-        self.title.setText("<span style='font-size: 17px'><b>This raid</b></span><br>" + (
-            f"{on} of {total} quests switched on. The {len(self.theirs)} in blue are from your group. Untick what you do not want to see."
-            if self.theirs else f"{on} of your {total} quests switched on. Untick the ones you are not doing now." if total else
+        self.title.setText("" + (
+            f"{on} of {total} quests are on. The {len(self.theirs)} in blue are from your group. Untick what you do not want to see."
+            if self.theirs else f"{on} of your {total} quests are on. Untick the ones you are not doing now." if total else
             "You have no quests here yet. Press “Add quests” to tick the ones you have."))
 
     def ticked(self, item, col):

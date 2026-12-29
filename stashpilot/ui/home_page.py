@@ -1,7 +1,7 @@
 """The home screen: one big card for each section of the app, with its tools listed on it."""
 from dataclasses import dataclass
 
-from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QSize, QEvent, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import QHBoxLayout, QPushButton, QVBoxLayout, QWidget
 
@@ -53,6 +53,9 @@ class ToolRow(Hover, QPushButton):
         self.about, self.view, self.ring = about, view, False
         self.setCursor(Qt.PointingHandCursor)
         self.setAccessibleDescription(about)
+
+    def sizeHint(self):
+        return QSize(200, 40)
 
     def focusInEvent(self, e):
         self.ring = e.reason() in (Qt.TabFocusReason, Qt.BacktabFocusReason)
@@ -109,10 +112,8 @@ class SectionCard(Alive, QWidget):
         rows.setSpacing(3)
         for view, (name, about) in section.tools.items():
             row = ToolRow(view, name, about)
-            row.setMinimumHeight(40)
-            row.setMaximumHeight(62)
             row.clicked.connect(lambda _=False, v=view: self.picked.emit(v))
-            rows.addWidget(row, 1)
+            rows.addWidget(row)
         rows.addStretch()
         box.addWidget(self.tools)
         self.tools.installEventFilter(self)

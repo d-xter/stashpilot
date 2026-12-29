@@ -11,8 +11,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QC
 
 from ..core import guns
 from ..core.scan import trader_color
-from .motion import Button, Slide, Switch, confirm
-from .quest_sync import SyncButton
+from .motion import Button, Parts, Switch, confirm, popover
 from .sight_dialog import SightDialog
 from .theme import DIM, GOLD, GREEN, RED, TEXT, deck, icon, look, paint_cell
 
@@ -48,20 +47,8 @@ class GunsPage(QWidget):
         self.flea = Switch("Buy on the flea too", checked=cfg["guns_flea"])
         self.barters = Switch("Trader barters too", checked=cfg["guns_barters"])
         self.barters.setToolTip("The price of a barter is what its items cost on the flea or at a trader")
-        self.tabs = QButtonGroup(self)
-        trough = look(QFrame(), "trough")
-        tabs = QHBoxLayout(trough)
-        tabs.setContentsMargins(3, 3, 3, 3)
-        tabs.setSpacing(3)
-        self.marker = Slide(self.tabs, trough, solid=True)
-        for n, text in enumerate(("Best builds", "Quest guns")):
-            b = Button(text, checkable=True)
-            look(b, "part")
-            b.setCursor(Qt.PointingHandCursor)
-            self.tabs.addButton(b, n)
-            tabs.addWidget(b)
-            self.marker.watch(b)
-        self.tabs.button(int(cfg["guns_tab"] == QUESTS)).setChecked(True)
+        self.tabs = Parts({BEST: "Best builds", QUESTS: "Quest guns"})
+        self.tabs.choose(QUESTS if cfg["guns_tab"] == QUESTS else BEST)
         self.search = QLineEdit(placeholderText="Search a gun, calibre or quest…", clearButtonEnabled=True)
         self.search.addAction(icon("search"), QLineEdit.LeadingPosition)
         self.done = Switch("Show completed quests")
@@ -75,23 +62,21 @@ class GunsPage(QWidget):
         left.setFixedWidth(400)
         side = QVBoxLayout(left)
         side.setContentsMargins(0, 0, 0, 0)
-        side.addWidget(QLabel("<span style='font-size: 17px'><b>Your traders</b></span><br>Click the loyalty level you have."))
-        side.addLayout(self.traders)
-        row = QHBoxLayout()
-        row.addWidget(self.flea)
-        row.addWidget(self.barters)
-        row.addStretch()
-        side.addLayout(row)
-        side.addWidget(self.note)
-        side.addWidget(trough)
+        side.addWidget(self.tabs)
         side.addWidget(self.search)
-        asks = QHBoxLayout()
-        asks.addWidget(self.done)
-        asks.addStretch()
-        self.sync = SyncButton(quests)
-        asks.addWidget(self.sync)
-        side.addLayout(asks)
+        side.addWidget(self.done)
         side.addWidget(self.list, 1)
+        shops = QWidget()                       # set once, so not in the way
+        inside = QVBoxLayout(shops)
+        inside.setContentsMargins(14, 12, 14, 12)
+        inside.setSpacing(9)
+        inside.addWidget(QLabel("<span style='font-size: 17px'><b>Your traders</b></span><br>Click the loyalty level you have."))
+        inside.addLayout(self.traders)
+        inside.addWidget(self.flea)
+        inside.addWidget(self.barters)
+        self.selling = deck(Button("Your traders"), "trader")
+        self.selling.setToolTip("Where you can buy: your loyalty levels, the flea and barters")
+        popover(self.selling, shops)
         # ---- on the right: the build
         self.aim = QComboBox()
         self.aim.addItems(guns.GOALS)
@@ -120,6 +105,7 @@ class GunsPage(QWidget):
                 bar.addWidget(QLabel(text))
             bar.addWidget(w)
         bar.addStretch()
+        self.blank = look(QLabel(alignment=Qt.AlignCenter, wordWrap=True), "soft")     # as long as there is no build
         self.info = QLabel(wordWrap=True, textInteractionFlags=Qt.TextSelectableByMouse)
         self.copy = deck(Button("Copy parts list"), "copy")
         self.copy.clicked.connect(self.copy_list)
@@ -133,12 +119,18 @@ class GunsPage(QWidget):
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setToolTip("Double-click a part to copy its name for the search of a trader or the flea")
         right = QVBoxLayout()
-        right.addWidget(self.options)
+        line = QHBoxLayout()
+        line.addWidget(self.options, 1)
+        line.addStretch()
+        line.addWidget(self.selling)
+        right.addLayout(line)
+        right.addWidget(self.note)
         head = QHBoxLayout()
         head.addWidget(self.info, 1)
         head.addWidget(self.copy, 0, Qt.AlignTop)
         right.addLayout(head)
         right.addWidget(self.table, 1)
+        right.addWidget(self.blank, 1)
         box = QHBoxLayout(self)
         box.setContentsMargins(0, 0, 0, 0)
         box.setSpacing(12)
@@ -151,7 +143,7 @@ class GunsPage(QWidget):
                        self.silenced.toggled, self.rounds.valueChanged, self.budget.valueChanged):
             signal.connect(self.setting)
         self.sighted.clicked.connect(self.sight_ticked)
-        self.tabs.idClicked.connect(self.tab_changed)
+        self.tabs.picked.connect(self.tab_changed)
         self.search.textChanged.connect(self.filter)
         self.done.toggled.connect(self.fill)
         self.list.currentItemChanged.connect(self.pick)
@@ -233,7 +225,7 @@ class GunsPage(QWidget):
         mine = self.cfg["trader_levels"].get(self.mode)
         q = self.quests
         self.note.setText("<br>".join(f"<span style='color:#f5c542'>{t}</span>" for t in (
-            "" if mine else "These are the highest that your own level allows. Click the right ones once.",
+            "" if mine else "These are the highest that your own level allows. Press “Your traders” and click the right ones once.",
             "" if self.past() else "Sync your quests to count parts that quests unlock."
             if q.book and q.mode == self.mode else "") if t))
         self.note.setVisible(bool(self.note.text()))
@@ -283,12 +275,12 @@ class GunsPage(QWidget):
         self.sight.setVisible(self.sighted.isChecked())
 
     # ---- the list
-    def tab_changed(self, n):
-        self.cfg["guns_tab"] = QUESTS if n else BEST
+    def tab_changed(self, tab):
+        self.cfg["guns_tab"] = tab
         self.save()
         self.goal = None
         self.job += 1
-        self.clear("Pick a quest on the left." if n else "Pick a gun on the left.")
+        self.clear("Pick a quest on the left." if tab == QUESTS else "Pick a gun on the left.")
         self.fill()
 
     def on_quests(self):
@@ -296,9 +288,8 @@ class GunsPage(QWidget):
 
     def fill(self):
         """Lists the guns, or the quests that want one. What you picked stays picked."""
-        self.options.setVisible(not self.on_quests())
+        self.options.setVisible(not self.on_quests() and bool(self.goal))
         self.done.setVisible(self.on_quests())
-        self.sync.setVisible(self.on_quests() or not self.past())
         if not self.arsenal:
             return
         self.filling = True
@@ -393,6 +384,11 @@ class GunsPage(QWidget):
         self.build = None
         self.copy.hide()
         self.table.clear()
+        self.options.setVisible(not self.on_quests() and bool(self.goal))
+        self.table.hide()
+        self.info.hide()
+        self.blank.setText(f"<span style='font-size: 17px'>{text}</span>")
+        self.blank.show()
         self.info.setText(f"<span style='font-size: 17px'>{text}</span>")
 
     def on_built(self, job, b, plain, error):
@@ -405,6 +401,9 @@ class GunsPage(QWidget):
         self.build = b
         a, shop = self.arsenal, self.shop()
         self.copy.show()
+        self.blank.hide()
+        self.info.show()
+        self.table.show()
         self.table.clear()
         first = QTreeWidgetItem(self.table)
         bold = first.font(0)
