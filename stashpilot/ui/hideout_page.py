@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QC
 from ..core import needs, scan
 from ..core.guide import MONEY, ROUBLES
 from .flips_page import AMBER, GRAY, GREEN, Cell
+from .quest_sync import SyncButton
 from .theme import icon
 
 HEADERS = ["Item", "Needed", "In last scan", "Found in raid", "Flea price each", "Needed for"]
@@ -101,6 +102,7 @@ class HideoutPage(QWidget):
         bar.addWidget(self.kind)
         bar.addWidget(self.soon)
         bar.addStretch()
+        bar.addWidget(SyncButton(quests))
         bar.addWidget(self.search)
         self.info = QLabel(wordWrap=True)
         self.table = QTableWidget(0, len(HEADERS))
@@ -300,7 +302,7 @@ class HideoutPage(QWidget):
         if needs.QUEST in kinds and not (q.mode == self.mode and q.book):
             hints.append("Quests are still loading.")
         elif needs.QUEST in kinds and not (q.saved("quests_active") or q.saved("quests_done")):
-            hints.append("Press “Sync quests” in the Quest Guide to add what your quests need.")
+            hints.append("Press “Sync quests” to add what your quests need.")
         self.info.setText(
             f"<span style='font-size: 17px'><b>{len(rows)} different item{'s' * (len(rows) != 1)} still needed</b></span>"
             + (f", and {money:,} ₽ for building" if money else "")

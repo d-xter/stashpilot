@@ -9,10 +9,8 @@ from PySide6.QtWidgets import (QButtonGroup, QDialog, QHBoxLayout, QHeaderView, 
 from ..core import eftcompare, guns
 from .flips_page import GRAY
 from .group_page import MAIN
+from .notice import PICK
 from .theme import icon
-
-PICK = ("QPushButton {font-weight: bold; padding: 6px 14px; background: #232421; color: #b5b3a4; border: 1px solid #45463f}"
-        " QPushButton:hover {border-color: #f2b91e} QPushButton:checked {background: #2b2716; color: #ffcf45; border-color: #f2b91e}")
 
 
 class View(QWidget):

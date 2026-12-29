@@ -29,7 +29,8 @@ from .guns_page import GunsPage
 from .home_page import SECTIONS, VIEWS, HomePage, section_of
 from ..core.keys import KeyGuide
 from .maps_page import MapsPage
-from .notice import Notice
+from .notice import Notice, Profile
+from .quest_sync import SyncButton
 from .tour import Step, Tour
 from ..core.prices import MODES, TTL, Market, age, downloaded
 
@@ -49,7 +50,7 @@ DEFAULTS = {"mode": "PvP", "edition": "Standard", "threshold": 10000, "level": 7
             "loot_what": "money", "loot_docs_off": [], "loot_box": "Safe", "loot_item": "", "loot_minutes": 20,
             "loot_quests": False, "way_loot": "", "way_detour": "Some detour",
             "group": None, "group_name": "", "group_shared": True, "group_accept": True,
-            "tour_seen": False, "notice_seen": False}
+            "tour_seen": False, "notice_seen": False, "profile_set": False}
 MAP_VIEWS = {"maps": "quests", "loot": "loot", "docs": "docs"}      # one page, for different things
 PAGES = ("home", *MAP_VIEWS, "flips", "hideout", "guide", "group", "guns")     # views that do not show the screenshot
 LABELS = {"trader": "Sell to trader", "noprice": "No flea price", "later": "Keep for flea", "flea": "Flea", "none": "Can't sell", "keep": "Keep",
@@ -198,6 +199,7 @@ class Window(QMainWindow):
         self.threshold = QSpinBox(maximum=10_000_000, singleStep=1000, groupSeparatorShown=True,
                                   suffix=" ₽", value=self.cfg["threshold"])
         self.level = QSpinBox(minimum=1, maximum=79, value=self.cfg["level"])
+        self.fresh = not SETTINGS.exists()      # the very first start
         self.edition = QComboBox()
         for n, (name, (full, _)) in enumerate(needs.EDITIONS.items()):
             self.edition.addItem(name)
@@ -308,6 +310,8 @@ class Window(QMainWindow):
         outer.addWidget(self.inside, 1)
         self.maps = MapsPage(self.status.emit, self.cfg, self.save_settings,
                              lambda: {r.item.id for r in self.results or [] if r.item}, self.level.value)
+        self.sync = SyncButton(self.maps.quests)
+        self.statusBar().insertPermanentWidget(0, self.sync)
         self.flips = FlipsPage(self.status.emit, self.cfg, self.level.value)
         self.flips.changed.connect(self.save_settings)
         self.flips_busy = False
@@ -387,7 +391,7 @@ class Window(QMainWindow):
         return [
             Step("home", "Welcome to StashPilot", "It tells you what your loot is worth and plans your raids around your "
                  "quests. Here is a quick look around."),
-            Step("home", "First, your mode, level and edition", "Set these to match your character. You can do it right now. PvP, PvE "
+            Step("home", "Your mode, level and edition", "Check that these match your character, and change your level when it goes up. PvP, PvE "
                  "and Seasonal each have their own prices and quests. The edition tells which stash you start with.",
                  lambda: [*self.mode_labels, self.mode, self.level, self.edition], live=True),
             Step(self.scan_view, "Scan your stash", "In the game, open your stash and press <b>Win+Shift+S</b> to take a "
@@ -410,8 +414,22 @@ class Window(QMainWindow):
             Notice(self).exec()
             self.cfg["notice_seen"] = True
             self.save_settings()
+        if not self.cfg["profile_set"]:
+            self.ask_profile()
         if not self.cfg["tour_seen"]:
             self.start_tour()
+
+    def ask_profile(self):
+        """Once, also for those who had StashPilot before it knew the editions"""
+        dialog = Profile(self, self.mode.currentText(), 1 if self.fresh else self.level.value(), self.edition.currentText())
+        if dialog.exec() == Profile.Accepted:
+            mode, level, edition = dialog.chosen()
+            self.mode.setCurrentText(mode)
+            self.level.setValue(level)
+            self.edition.setCurrentText(edition)
+            self.cfg.update(profile_set=True, mode=mode, level=level, edition=edition)
+            self.save_settings()
+        dialog.deleteLater()
 
     def edition_changed(self, name):
         self.cfg["edition"] = name
@@ -505,6 +523,7 @@ class Window(QMainWindow):
             if key == view:
                 b.setChecked(True)
         self.scan_bar.setVisible(view not in PAGES)
+        self.sync.setVisible(view in ("home", "trader", "flea", "keys"))
         edge = 0 if view == "home" else 9
         self.inside.layout().setContentsMargins(edge, edge, edge, 0 if view == "home" else 4)
 

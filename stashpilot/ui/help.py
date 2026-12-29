@@ -16,7 +16,7 @@ HELP = {
         "Set your <b>mode</b>, <b>level</b> and <b>edition</b> of the game at the top right. PvP, PvE and Seasonal each keep their own prices and progress.",
         "Pick a section, or one of the tools listed on it.",
         "Paste a stash screenshot anywhere with <b>Ctrl+V</b>, and it opens in Stash.",
-        "Get your quests in once: Quests, Quest Guide, <b>Sync quests</b>. Much of the app gets better with them."], [
+        "Press <b>Sync quests</b> to get your quests from the game, and again after you handed some in. Much of the app gets better with them."], [
         "StashPilot is free and open source. If you paid for this software you got scammed.",
         "Every page has this button, with its own explanation.",
         "Alt+Home brings you back here."]),
@@ -42,7 +42,7 @@ HELP = {
         "Take a screenshot of your keys and press <b>Ctrl+V</b>.",
         "Each key gets its map and its use: good loot, a quest, or both. The list tells what is behind the lock.",
         "“Quest done” means that you completed every quest it is for."], [
-        "To know which quests you completed, the app needs them: press <b>Sync quests</b> in the Quest Guide.",
+        "To know which quests you completed, the app needs them: press <b>Sync quests</b> at the bottom.",
         "Some keys look exactly the same. Then all that it could be are listed."]),
     "flips": ("Flea deals", "Lists items that cost less on the flea than a trader pays for them. Buy, sell, keep the difference.", [
         "Set the least profit you want, and how fresh the price must be.",
@@ -64,7 +64,11 @@ HELP = {
         "Tick the quests you have, or press <b>Sync quests</b>, and open a map.",
         "On the right: what to bring, and the steps in the best order. Untick quests that you are not doing now.",
         "Click your spawn, or an exit where you want to end. Right-click takes that back.", RAID,
-        "Mark each step as done. With <b>Undo</b> or Ctrl+Z you take the last one back."], [
+        "Mark each step as done. With <b>Undo</b> or Ctrl+Z you take the last one back. <b>Skip</b> leaves a step out of this raid "
+        "only, like kills you do not go for. You can bring it back at the end of the plan."], [
+        "In a raid with your group everyone gets the same map: the quests that only others have are blue. Everyone presses "
+        "<b>Enter raid</b> on the same map, and one raid screenshot is enough for all of you.",
+        "The route finishes one area before it goes to the next, even when that is a little longer.",
         "A blue line runs under the ground. The route only changes level at real entrances, and names them.",
         "<b>On the way</b> adds loot stops, with a detour as big as you allow.",
         "<b>Go on by transit</b> plans two maps in one raid.",
@@ -80,8 +84,10 @@ HELP = {
         "The list shows who has which quest, how far everyone is and which map suits the group.",
         "One button opens a map with only the quests that you have together.",
         "<b>Kick</b> removes a player for everyone. With the code they can join again, so make a new group to keep somebody out.",
-        "“Done for everyone” on a step marks it for your friends too."], [
-        "Your name, quests, mode and raid map go through the public relay ntfy.sh, encrypted with the code. "
+        "“Done for everyone” on a step marks it for your friends too.",
+        "In a raid you all see the same steps in the same order, also those of quests that only one of you has. Doing "
+        "such a step for a friend does not change your own quests."], [
+        "Your name, quests, mode, and the map, spawn and extracts of your raid go through the public relay ntfy.sh, encrypted with the code. "
         "Only give the code to people you play with."]),
     "guns": ("Gun builder", "Finds the best build of a gun with the parts that you can buy now, and builds the guns that quests ask for.", [
         "Click the loyalty level you have at each trader. You do that once.",

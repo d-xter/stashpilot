@@ -29,7 +29,8 @@ class RaidList(QWidget):
     wanted = Signal(str)                # quest to show on the map
     died = Signal(str, bool)            # id of a player in your group, dead or alive again
 
-    def __init__(self):
+    def __init__(self, sync):
+        """sync: the button that syncs your quests"""
         super().__init__()
         self.title = QLabel(wordWrap=True)
         self.tree = tree("Quest", "Trader")
@@ -44,6 +45,7 @@ class RaidList(QWidget):
         self.group.hide()
         top = QHBoxLayout()
         top.addWidget(self.title, 1)
+        top.addWidget(sync, 0, Qt.AlignTop)
         top.addWidget(self.group, 0, Qt.AlignTop)
         box.addLayout(top)
         box.addWidget(self.tree, 1)
@@ -275,8 +277,15 @@ class LeaveDialog(QDialog):
         for b in (cancel, ok):
             b.setStyleSheet(BUTTON)
         ok.setDefault(True)
+        sync = QPushButton("Leave raid and sync quests")
+        sync.setStyleSheet(BUTTON)
+        sync.setToolTip("Keeps the steps you ticked, and takes the completed and new quests from the game's log files.\n"
+                        "First hand your quests in at the traders: the game only writes them down then.")
+        self.to_sync = False
+        sync.clicked.connect(self.leave_and_sync)
         row.addWidget(cancel)
         row.addStretch()
+        row.addWidget(sync)
         row.addWidget(ok)
         box.addLayout(row)
         cancel.clicked.connect(self.reject)
@@ -285,6 +294,10 @@ class LeaveDialog(QDialog):
         self.new.itemChanged.connect(lambda i: self.choice.__setitem__(
             i.data(0, Qt.UserRole).id, i.checkState(0) == Qt.Checked))
         self.update_new()
+
+    def leave_and_sync(self):
+        self.to_sync = True
+        self.accept()
 
     def quest_items(self):
         for n in range(self.list.topLevelItemCount()):

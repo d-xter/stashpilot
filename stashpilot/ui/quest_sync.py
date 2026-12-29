@@ -5,11 +5,12 @@ from datetime import datetime
 
 from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import (QApplication, QDialog, QDialogButtonBox, QFileDialog, QLabel, QMessageBox, QTreeWidget, QTreeWidgetItem,
+from PySide6.QtWidgets import (QApplication, QDialog, QDialogButtonBox, QFileDialog, QLabel, QMessageBox, QPushButton, QTreeWidget, QTreeWidgetItem,
                                QVBoxLayout)
 
 from ..core import gamelog, prices
 from ..core.keys import API_TTL, _values
+from .theme import deck
 
 TITLE = "Sync quests"
 
@@ -81,18 +82,41 @@ class SyncDialog(QDialog):
         return out
 
 
+class SyncButton(QPushButton):
+    """The same button for every page that gets better with your quests. panel: the QuestPanel"""
+
+    def __init__(self, panel, text=TITLE):
+        super().__init__(text)
+        deck(self, "sync")
+        self.setToolTip("Gets started and completed quests from the game's own log files.\n"
+                        "You see what changes before anything is saved.")
+        self.clicked.connect(lambda: panel.syncer.start(self.window()))
+
+
 class QuestSync(QObject):
     """panel: the QuestPanel whose list is kept up to date"""
     read = Signal(object, object, str)      # QuestBook, Progress, error
 
     def __init__(self, panel):
         super().__init__(panel)
-        self.panel, self.busy, self.parent_widget = panel, False, None
+        self.panel, self.busy, self.parent_widget, self.waiting = panel, False, None, None
         self.read.connect(self.on_read)
+
+    def loaded(self):
+        if self.panel.book and self.waiting:
+            self.panel.changed.disconnect(self.loaded)
+            parent, self.waiting = self.waiting, None
+            self.start(parent)
 
     def start(self, parent):
         cfg, book = self.panel.cfg, self.panel.book
-        if self.busy or not book:
+        if self.busy:
+            return
+        if not book:                    # this page did not need the quests yet: first load them
+            if not self.waiting:
+                self.waiting = parent
+                self.panel.changed.connect(self.loaded)
+            self.panel.load(prices.MODES[cfg["mode"]])
             return
         if gamelog.game_running() and QMessageBox.question(
                 parent, TITLE, "Tarkov is running.\n\nThis only reads text files that the game already wrote. To be extra "

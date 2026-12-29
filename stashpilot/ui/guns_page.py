@@ -13,6 +13,7 @@ from ..core import guns
 from ..core.scan import text_on, trader_color
 from .flips_page import AMBER, GRAY, GREEN
 from .hideout_page import LEVEL
+from .quest_sync import SyncButton
 from .sight_dialog import SightDialog
 from .theme import deck, icon
 
@@ -84,7 +85,12 @@ class GunsPage(QWidget):
         side.addWidget(self.note)
         side.addLayout(tabs)
         side.addWidget(self.search)
-        side.addWidget(self.done)
+        asks = QHBoxLayout()
+        asks.addWidget(self.done)
+        asks.addStretch()
+        self.sync = SyncButton(quests)
+        asks.addWidget(self.sync)
+        side.addLayout(asks)
         side.addWidget(self.list, 1)
         # ---- on the right: the build
         self.aim = QComboBox()
@@ -225,7 +231,7 @@ class GunsPage(QWidget):
         q = self.quests
         self.note.setText("<br>".join(f"<span style='color:#e8b846'>{t}</span>" for t in (
             "" if mine else "These are the highest that your own level allows. Click the right ones once.",
-            "" if self.past() else "Sync your quests in the Quest Guide to count parts that quests unlock."
+            "" if self.past() else "Sync your quests to count parts that quests unlock."
             if q.book and q.mode == self.mode else "") if t))
         self.note.setVisible(bool(self.note.text()))
 
@@ -289,6 +295,7 @@ class GunsPage(QWidget):
         """Lists the guns, or the quests that want one. What you picked stays picked."""
         self.options.setVisible(not self.on_quests())
         self.done.setVisible(self.on_quests())
+        self.sync.setVisible(self.on_quests() or not self.past())
         if not self.arsenal:
             return
         self.filling = True

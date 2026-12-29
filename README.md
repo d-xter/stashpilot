@@ -30,21 +30,24 @@ The home screen has three sections. Paste a stash screenshot anywhere and it ope
   In a raid, press O twice and Print Screen, then click Raid screenshot. It takes your newest Tarkov screenshot
   of the last 5 minutes by itself, or lets you choose one. The route starts where you stand and ends at an extract you have.
   Click a transit to plan two maps in one raid, with one quest list and one list of things to bring.
-  Marked a step as done by mistake? Press Undo above the map, or Ctrl+Z
+  Marked a step as done by mistake? Press Undo above the map, or Ctrl+Z. Skip leaves a step out of one raid,
+  like kills you do not go for. The route finishes one area before it goes to the next
 - **Quest Guide**: plans your next raids, ranks your quests and lists the items and keys to get
 - **Group**: up to five players see which quests they have together, how far everyone is and which maps suit
   the group. One makes a group and sends the code to the others. There is no account and no server to run:
-  your name, quests, game mode and raid map go through the public relay [ntfy.sh](https://ntfy.sh), encrypted
+  your name, quests, game mode and the map, spawn and extracts of your raid go through the public relay [ntfy.sh](https://ntfy.sh), encrypted
   with the group code. Anyone with the code can read them, so only give it to people you play with.
   “Done for everyone” on a step of the map also marks it for the friends who have that quest.
   Choose a map there and one button opens it in Maps with only the quests you have together.
+  In a raid together everyone gets the same map with the same steps, also for quests that only one of you has.
   Mark who died, and they are left out until their next raid. Kick removes a player for everyone; someone who
   still has the code can join again
 - **Gun builder**: click your trader levels once and pick a gun. It finds the meta build (low recoil first,
   ergonomics to about 50, parts worth their price), the lowest recoil, the best ergonomics or a balance, with the parts you can buy now, including what your completed quests
   unlocked. “Quest guns” makes the cheapest gun that meets everything a Gunsmith quest asks for, and marks the
-  parts that you cannot buy yet
-- **Sync quests** (in Maps and Quest Guide): gets started, completed and failed quests from the game's logs,
+  parts that you cannot buy yet. Tick Sight to look through the sights that fit, with the pictures of
+  [eftcompare.com](https://eftcompare.com), and pick one
+- **Sync quests** (a button on most pages): gets started, completed and failed quests from the game's logs,
   leaves out everything from before a reset, and shows the changes before saving them
 
 **Looting**
@@ -93,7 +96,8 @@ Not in git: `settings.json` (settings and quest progress), `cache/` (downloads, 
 ## Sources
 
 Prices, quests and maps: [tarkov.dev](https://tarkov.dev). Key info, map pictures and missing quests:
-[Escape from Tarkov Wiki](https://escapefromtarkov.fandom.com). Not affiliated with Battlestate Games.
+[Escape from Tarkov Wiki](https://escapefromtarkov.fandom.com). Views through sights: [eftcompare.com](https://eftcompare.com),
+loaded from that site when you look at one. Not affiliated with Battlestate Games.
 
 ## License
 

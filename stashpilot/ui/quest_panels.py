@@ -11,9 +11,9 @@ from PySide6.QtWidgets import (QComboBox, QHBoxLayout, QHeaderView, QLabel, QLin
 
 from ..core.planner import QuestBook
 from ..core.wikiquests import norm
-from .quest_sync import QuestSync
+from .quest_sync import QuestSync, SyncButton
 from .raid_panels import way_text
-from .theme import deck, icon
+from .theme import icon
 
 GRAY = QColor(125, 125, 125)
 MINE, NEW, DONE = "mine", "new", "done"     # where a quest stands
@@ -52,10 +52,7 @@ class QuestPanel(QWidget):
         self.show_only.setCurrentIndex(max(0, self.show_only.findData(cfg["quests_show"])))
         self.show_only.setToolTip("Which quests are in the list")
         self.syncer = QuestSync(self)
-        self.sync = deck(QPushButton("Sync quests"), "sync")
-        self.sync.setToolTip("Gets started and completed quests from the game's own log files.\n"
-                             "You see what changes before anything is saved.")
-        self.sync.clicked.connect(lambda: self.syncer.start(self.window()))
+        self.sync = SyncButton(self)
         self.tree = QTreeWidget()
         self.tree.setHeaderLabels(["Quest", "Trader", "Level"])
         self.tree.setWordWrap(True)

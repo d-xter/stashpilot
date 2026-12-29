@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFrame, QHBox
 from ..core import group
 from ..core.prices import MODES, age
 from .quest_panels import plain
+from .quest_sync import SyncButton
 from .theme import DIM, GOLD, deck, font
 
 GREEN = QColor(110, 210, 120)
@@ -500,6 +501,7 @@ class GroupPage(QWidget):
         for w in (self.shown_code, copy, self.state):
             top.addWidget(w)
         top.addStretch()
+        top.addWidget(SyncButton(self.quests))
         top.addWidget(leave)
         self.trouble = QLabel(wordWrap=True)
         self.trouble.setStyleSheet("color: #ffb04a; font-size: 14px")

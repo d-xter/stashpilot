@@ -25,6 +25,7 @@ from ..core.loot import DOCS as DOCUMENTS, MARK, MONEY, NEEDED, Aim, LootBook
 from ..core.planner import Plan, Stop
 from .loot_panel import DETOURS, LOOT, QUESTS, LootPanel, OnTheWay, wanted
 from .quest_panels import PlanPanel, QuestPanel
+from .quest_sync import SyncButton
 from .raid_panels import LeaveDialog, RaidList, StepCard
 from .theme import GOLD, deck, font
 
@@ -347,7 +348,7 @@ class MapsPage(QWidget):
         self.view = MapView()
         self.card = StepCard(self.view)
         self.quests = QuestPanel(cfg, save)
-        self.mine = RaidList()
+        self.mine = RaidList(SyncButton(self.quests))
         self.loot, self.way = LootPanel(cfg, save), OnTheWay(cfg, save)
         self.mine.layout().addWidget(self.way)
         self.text = PlanPanel()
@@ -1345,8 +1346,12 @@ class MapsPage(QWidget):
         here.sort(key=lambda q: not set(legs) & set(q.maps))       # quests for any map last
         done = self.quests.saved("quests_done")
         dialog = LeaveDialog(self, " → ".join(legs), self.time_text(), here, [q for q in yours if q not in here],
-                             self.finished(), lambda ids: book.unlocked(ids, mine, done, self.level()))
-        if dialog.exec() == LeaveDialog.Accepted:
+                             set(self.quests.saved("quests_steps")), lambda ids: book.unlocked(ids, mine, done, self.level()))
+        left = dialog.exec() == LeaveDialog.Accepted
+        if left and dialog.to_sync:
+            self.finish([], [], [], dialog.step_states())
+            self.quests.syncer.start(self.window())
+        elif left:
             self.finish(dialog.completed(), dialog.added(), dialog.failed, dialog.step_states())
         dialog.deleteLater()
 
