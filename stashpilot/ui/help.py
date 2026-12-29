@@ -86,11 +86,12 @@ HELP = {
     "guns": ("Gun builder", "Finds the best build of a gun with the parts that you can buy now, and builds the guns that quests ask for.", [
         "Click the loyalty level you have at each trader. You do that once.",
         "<b>Best builds</b>: pick a gun, then what counts. <b>Meta</b> is what most experienced players build: low recoil first, "
-        "ergonomics to about 50, and parts that are worth their price. Change the sight, or add a "
+        "ergonomics to about 50, and parts that are worth their price. Add a "
         "suppressor, a magazine size or a budget if you like.",
         "<b>Quest guns</b>: pick a quest and get the cheapest gun that meets everything it asks for.",
         "Buy the top line first. Below it stand the parts, each under the part it goes on, with who sells it."], [
-        "Every gun gets one sight, at least a magazine of the normal size, and no parts that only add a point.",
+        "Builds come without a sight, so you can add the one you like. Tick <b>Sight</b> to have one picked by its stats and price.",
+        "Every gun gets at least a magazine of the normal size, and no parts that only add a point.",
         "Red parts you cannot buy yet. The text tells which trader level or quest is missing.",
         "Parts that a quest unlocks only count when you completed it, so sync your quests.",
         "Without a budget it takes the best, not the cheapest. A budget often gives nearly the same gun for much less.",

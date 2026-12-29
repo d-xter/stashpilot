@@ -17,7 +17,7 @@ from .theme import deck, icon
 
 COLUMNS = ["Part", "Slot", "Ergonomics", "Recoil", "Price", "Where"]
 WIDTHS = (330, 110, 85, 65, 90)
-SIGHTS = {"Fitting sight": guns.AUTO, "Red dot": "red dot", "Scope": "scope", "Any sight": "any", "Iron sights": ""}
+SIGHTS = {"Fitting sight": guns.AUTO, "Red dot": "red dot", "Scope": "scope", "Iron sights": ""}
 BEST, QUESTS = "best", "quests"
 RED = QColor(255, 120, 105)
 STATES = {"mine": "you have it", "new": "later", "done": "done"}
@@ -97,6 +97,10 @@ class GunsPage(QWidget):
         self.sight.addItems(SIGHTS)
         self.sight.setCurrentText(cfg["guns_optic"])
         self.sight.setToolTip("Fitting sight: a red dot, a scope on marksman and sniper rifles, iron sights on pistols and shotguns")
+        self.sighted = QCheckBox("Sight", checked=cfg["guns_sighted"])
+        self.sighted.setToolTip("Off: the gun comes without a sight, so you can add the one you like.\n"
+                                "On: adds one by its stats and price. How well it looks through is not in those.")
+        self.sight.setVisible(cfg["guns_sighted"])
         self.silenced = QCheckBox("Suppressor", checked=cfg["guns_silenced"])
         self.rounds = QSpinBox(maximum=100, singleStep=10, value=cfg["guns_rounds"], specialValueText="normal")
         self.budget = QSpinBox(maximum=10_000_000, singleStep=25_000, groupSeparatorShown=True, suffix=" ₽",
@@ -104,7 +108,7 @@ class GunsPage(QWidget):
         self.options = QFrame()
         bar = QHBoxLayout(self.options)
         bar.setContentsMargins(0, 0, 0, 0)
-        for text, w in (("", self.aim), ("", self.sight), ("", self.silenced), ("  Magazine at least", self.rounds),
+        for text, w in (("", self.aim), ("", self.silenced), ("", self.sighted), ("", self.sight), ("  Magazine at least", self.rounds),
                         ("  Spend at most", self.budget)):
             if text:
                 bar.addWidget(QLabel(text))
@@ -137,7 +141,7 @@ class GunsPage(QWidget):
         self.later = QTimer(self, singleShot=True, interval=200)
         self.later.timeout.connect(self.make)
         for signal in (self.flea.toggled, self.barters.toggled, self.aim.currentIndexChanged, self.sight.currentIndexChanged,
-                       self.silenced.toggled, self.rounds.valueChanged, self.budget.valueChanged):
+                       self.silenced.toggled, self.sighted.toggled, self.rounds.valueChanged, self.budget.valueChanged):
             signal.connect(self.setting)
         self.tabs.idClicked.connect(self.tab_changed)
         self.search.textChanged.connect(self.filter)
@@ -228,9 +232,10 @@ class GunsPage(QWidget):
         self.later.start()
 
     def setting(self):
+        self.sight.setVisible(self.sighted.isChecked())
         self.cfg.update(guns_flea=self.flea.isChecked(), guns_barters=self.barters.isChecked(),
                         guns_aim=self.aim.currentText(), guns_optic=self.sight.currentText(),
-                        guns_silenced=self.silenced.isChecked(), guns_rounds=self.rounds.value(),
+                        guns_silenced=self.silenced.isChecked(), guns_sighted=self.sighted.isChecked(), guns_rounds=self.rounds.value(),
                         guns_budget=self.budget.value())
         self.save()
         self.later.start()
@@ -328,7 +333,7 @@ class GunsPage(QWidget):
         a, shop, job, c = self.arsenal, self.shop(), self.job, self.cfg
         raw = next((g.raw for q in self.quests.book.quests for g in q.goals if g.id == key), None) if kind == "quest" else None
         gun = a.guns[raw["item"] if raw else key]
-        best = dict(goal=self.aim.currentText(), budget=self.budget.value(), sight=SIGHTS[self.sight.currentText()],
+        best = dict(goal=self.aim.currentText(), budget=self.budget.value(), sight=SIGHTS[self.sight.currentText()] if self.sighted.isChecked() else guns.NONE,
                     silenced=self.silenced.isChecked(), rounds=self.rounds.value())
         self.clear(f"Building the {html.escape(gun.name)}…")
 
@@ -453,6 +458,8 @@ class GunsPage(QWidget):
             f"{n} {v:,}" for n, v in sorted(sums.items(), key=lambda s: -s[1])) if len(sums) > 1 else "")
             + (", without the gun itself" if not b.base else ""))
         lines += [f"<span style='color:#e8b846'>{t}</span>" for t in b.notes]
+        if self.goal[0] == "gun" and not self.sighted.isChecked():
+            lines.append("<span style='color:#92907f'>Without a sight: add the one you like. It usually costs a few points of ergonomics.</span>")
         if self.goal[0] == "quest":
             raw = self.list.currentItem().data(0, Qt.UserRole + 1)[0] if self.list.currentItem() else {}
             asks = []

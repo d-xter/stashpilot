@@ -50,7 +50,7 @@ GOALS = {
     "Best ergonomics": Goal([(100, 1)], 0.2, 0.8, 1e-6, "As quick to handle as possible, with little regard for recoil.")}
 AWKWARD = 3             # points off for a sight on the handguard instead of on the receiver
 AUTOMATIC = {"Assault rifle", "Assault carbine", "SMG"}     # nobody plays these with 10 rounds
-AUTO = "auto"           # a sight that suits the kind of gun
+AUTO, NONE = "auto", "none"     # a sight that suits the kind of gun | you put one on yourself
 LOCKED, NOWHERE = 1_000_000, 10_000_000         # counted on top of the price when a quest cannot do without such a part
 TRIES = 150             # combinations of parts that exclude each other
 CLOSE = 0.05            # points: a build this near to the best possible is good enough
@@ -450,8 +450,8 @@ class Arsenal:
             return [(dots, False, "")]
         if sight == "scope":
             return [(far(2), False, "")]
-        if sight == "any":
-            return [(dots | far(1), True, ""), own]
+        if sight == NONE:
+            return [(none, False, "")]
         if sight == AUTO and kind == "Sniper rifle":
             return [(far(6), False, ""), (far(2), False, "No strong scope fits that you can buy."),
                     (dots, False, "No scope fits that you can buy."), (none, True, "No scope fits that you can buy."), own]
@@ -480,7 +480,7 @@ class Arsenal:
         return self.parts if stretch else {i for i in self.parts if i in own or self.cheapest(i, shop)}
 
     def best(self, gun, shop, goal="Meta", budget=0, sight=AUTO, silenced=False, rounds=0):
-        """The best build with what you can buy. sight: AUTO, "" (iron sights), "red dot", "scope" or "any". rounds: least
+        """The best build with what you can buy. sight: NONE, AUTO, "" (iron sights), "red dot" or "scope". rounds: least
         in the magazine. -> Build, or None when it cannot be done"""
         goal = GOALS[goal]
         silencers = [{i for i, p in self.parts.items() if SILENCER in p.kinds}] if silenced else []
