@@ -8,13 +8,15 @@ from PySide6.QtCore import QByteArray, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import (QBrush, QColor, QFont, QFontMetricsF, QImage, QPainter, QPainterPath, QPen,
                            QPixmap)
 from PySide6.QtSvg import QSvgRenderer
-from PySide6.QtWidgets import QFrame, QGraphicsItem, QGraphicsScene, QGraphicsView, QLabel
+from PySide6.QtWidgets import (QButtonGroup, QFrame, QGraphicsItem, QGraphicsScene, QGraphicsView, QLabel, QPushButton,
+                               QVBoxLayout)
 
 from ..core import planner
 from ..core import prices
 from .theme import icon
 
 GOLD, GREEN, BLUE = QColor(232, 184, 70), QColor(95, 200, 110), QColor(90, 170, 255)
+BELOW = re.compile(r"under|bunker|garage|tunnel|basement|technical|\(-", re.I)     # floors under the ground floor
 LONG_SIDE = 3200        # pixels of the drawing; enough to zoom in on a building
 
 
@@ -25,6 +27,8 @@ class Drawing:
         c = planner.map_configs().get(slug)
         if not c:
             raise LookupError("There is no drawing of this map yet")
+        self.slug, self.config = slug, c
+        self.floors = {f["name"]: f for f in c.get("layers") or [] if f.get("svgLayer") or f.get("tilePath")}
         self.turn = math.radians(c.get("coordinateRotation") or 0)
         self.labels = c.get("labels") or []
         self.credit = f"Map: {c.get('author', 'tarkov.dev')} / tarkov.dev"
@@ -54,25 +58,47 @@ class Drawing:
         return abs(u1 - u2), abs(v1 - v2)
 
     def from_svg(self, slug, c):
-        text = planner.cached(slug + ".svg", c["svgPath"]).decode("utf8")
-        for layer in c.get("layers") or []:         # keep the ground floor only
-            if layer.get("svgLayer"):
-                text = re.sub(rf'(<g\b[^>]*\bid="{re.escape(layer["svgLayer"])}")', r'\1 display="none"', text)
+        self.svg = planner.cached(slug + ".svg", c["svgPath"]).decode("utf8")
+        w, h = self.frame(c.get("svgBounds") or c["bounds"])
+        k = LONG_SIDE / max(w, h)
+        self.size = round(w * k), round(h * k)
+        self.sx, self.sy = self.size[0] / w, self.size[1] / h
+        self.image = self.render([f.get("svgLayer") for f in self.floors.values()])
+
+    def render(self, hidden):
+        """The svg drawing without these groups"""
+        text = self.svg
+        for name in filter(None, hidden):
+            text = re.sub(rf'(<g\b[^>]*\bid="{re.escape(name)}")', r'\1 display="none"', text)
         svg = QSvgRenderer(QByteArray(text.encode("utf8")))
         if not svg.isValid():
             raise ValueError("The map drawing could not be read")
-        w, h = self.frame(c.get("svgBounds") or c["bounds"])
-        k = LONG_SIDE / max(w, h)
-        self.image = QImage(round(w * k), round(h * k), QImage.Format_ARGB32_Premultiplied)
-        self.image.fill(Qt.transparent)
-        self.sx, self.sy = self.image.width() / w, self.image.height() / h
-        p = QPainter(self.image)
+        image = QImage(*self.size, QImage.Format_ARGB32_Premultiplied)
+        image.fill(Qt.transparent)
+        p = QPainter(image)
         p.setRenderHint(QPainter.Antialiasing)
-        svg.render(p, QRectF(self.image.rect()))
+        svg.render(p, QRectF(image.rect()))
         p.end()
+        return image
+
+    def floor(self, name):
+        """-> picture of only this floor, in the same place and size as the ground floor"""
+        f = self.floors[name]
+        if self.config.get("svgPath") and f.get("svgLayer"):
+            groups = re.findall(r'<g\b[^>]*\bid="(\w+_(?:Level|Floor)|Basement|Bunkers)"', self.svg)
+            return self.render({*groups, self.config.get("svgLayer")} - {f["svgLayer"]})
+        file = f"{self.slug}_{re.sub(r'[^a-z0-9-]+', '_', name.lower())}.png"
+        return self.tiles(file, self.config, f["tilePath"])
 
     def from_tiles(self, slug, c):
         w, h = self.frame(c["bounds"])
+        k = self.sharpness(c, w, h)[0]
+        self.sx, self.sy = c["transform"][0] * k, c["transform"][2] * k
+        self.size = round(w * self.sx), round(h * self.sy)
+        self.image = self.tiles(f"{slug}.png", c, c["tilePath"])
+
+    def sharpness(self, c, w, h):
+        """-> pixels per unit, zoom, and which tiles cover the drawing"""
         ax, bx, ay, by = c["transform"]
         size = c.get("tileSize") or 256
         for zoom in range(min(5, c["maxZoom"]), c["minZoom"] - 1, -1):      # as sharp as is reasonable
@@ -82,15 +108,19 @@ class Drawing:
             rows = range(math.floor(y0 / size), math.floor((y0 + h * ay * k) / size) + 1)
             if len(cols) * len(rows) <= 90:
                 break
-        self.sx, self.sy = ax * k, ay * k
-        file = prices.CACHE / "maps" / f"{slug}.png"
-        self.image = QImage(str(file))
-        if not self.image.isNull():
-            return
+        return k, zoom, x0, y0, size, [(x, y) for x in cols for y in rows]
+
+    def tiles(self, name, c, path):
+        """The picture made of these tiles, kept on disk"""
+        file = prices.CACHE / "maps" / name
+        image = QImage(str(file))
+        if not image.isNull():
+            return image
+        k, zoom, x0, y0, size, places = self.sharpness(c, self.size[0] / self.sx, self.size[1] / self.sy)
         errors = []
 
         def tile(at):
-            url = c["tilePath"].format(z=zoom, x=at[0], y=at[1])
+            url = path.format(z=zoom, x=at[0], y=at[1])
             try:
                 return at, QImage.fromData(prices.fetch(url))
             except Exception as e:
@@ -98,18 +128,21 @@ class Drawing:
                     errors.append(e)
                 return at, QImage()
         with ThreadPoolExecutor(8) as pool:
-            tiles = list(pool.map(tile, [(x, y) for x in cols for y in rows]))
+            tiles = list(pool.map(tile, places))
         if all(t.isNull() for _, t in tiles):
             raise errors[0] if errors else ValueError("The map drawing could not be downloaded")
-        self.image = QImage(round(w * self.sx), round(h * self.sy), QImage.Format_ARGB32_Premultiplied)
-        self.image.fill(Qt.transparent)
-        p = QPainter(self.image)
+        image = QImage(*self.size, QImage.Format_ARGB32_Premultiplied)
+        image.fill(Qt.transparent)
+        p = QPainter(image)
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        p.scale(self.sx / (c["transform"][0] * k), self.sy / (c["transform"][2] * k))
         for (x, y), t in tiles:
             if not t.isNull():
                 p.drawImage(QRectF(x * size - x0, y * size - y0, size, size), t)
         p.end()
         if not errors:
-            self.image.save(str(file))
+            image.save(str(file))
+        return image
 
 
 class Marker(QGraphicsItem):
@@ -180,6 +213,7 @@ class Marker(QGraphicsItem):
 
 class MapView(QGraphicsView):
     drawn = Signal(str, object, str)        # slug, Drawing, error
+    floor_drawn = Signal(object, str, object, str)      # Drawing, floor, QImage, error
     start_picked = Signal(object)           # (x, z), or None to forget it
     exit_picked = Signal(str)
     stop_picked = Signal(int)               # number of the stop
@@ -207,6 +241,17 @@ class MapView(QGraphicsView):
         self.credit = QLabel(self)
         self.credit.setStyleSheet("color: #aaa; background: rgba(0,0,0,120); padding: 2px 6px")
         self.drawn.connect(self.on_drawn)
+        self.floor_drawn.connect(self.on_floor)
+        self.level, self.over = "", None        # floor you look at ("" is the ground) and its picture
+        self.floors = QFrame(self)
+        self.floors.setStyleSheet("QFrame { background: rgba(0,0,0,150) } QPushButton { padding: 3px 10px; min-height: 18px }"
+                                  "QPushButton:checked { background: #e8b846; color: black }")
+        self.floors.setCursor(Qt.ArrowCursor)
+        column = QVBoxLayout(self.floors)
+        column.setContentsMargins(5, 5, 5, 5)
+        column.setSpacing(3)
+        self.floor_group = QButtonGroup(self)
+        self.floors.hide()
 
     def open(self, slug):
         if slug == self.slug and self.drawing:
@@ -214,6 +259,8 @@ class MapView(QGraphicsView):
             return
         self.slug, self.drawing, self.base, self.marks, self.todo = slug, None, None, [], None
         self.scene().clear()
+        self.level, self.over = "", None
+        self.floors.hide()
         self.credit.hide()
         self.say("Loading map…")
 
@@ -247,10 +294,62 @@ class MapView(QGraphicsView):
                                         drawing.pixel(*label["position"])))
         self.credit.setText(drawing.credit)
         self.credit.show()
+        self.list_floors()
         self.place_notes()
         self.fit()
         if self.todo:
             self.show_plan(*self.todo)
+
+    def list_floors(self):
+        """A button for each floor, the highest on top."""
+        for b in self.floor_group.buttons():
+            self.floor_group.removeButton(b)
+            self.floors.layout().removeWidget(b)
+            b.hide()
+            b.deleteLater()
+        names = list(self.drawing.floors)
+        above = [n for n in names if not BELOW.search(n)]
+        for name in above[::-1] + [""] + [n for n in names if n not in above][::-1]:
+            b = QPushButton(name or ("Infirmary (0)" if self.slug == "icebreaker" else "Ground floor"))
+            b.setCheckable(True)
+            b.setChecked(not name)
+            b.setFocusPolicy(Qt.NoFocus)        # the arrow keys stay with the map
+            b.clicked.connect(lambda _=False, n=name: self.show_floor(n))
+            self.floor_group.addButton(b)
+            self.floors.layout().addWidget(b)
+            b.show()
+        self.floors.setVisible(bool(names))
+
+    def show_floor(self, name):
+        """Puts this floor on top of a dark ground floor. "" is the ground floor itself."""
+        self.level = name
+        if self.over:
+            self.scene().removeItem(self.over)
+            self.over = None
+        self.base.setOpacity(0.25 if name else 1)
+        self.say("Loading floor…" if name else "")
+        if not name:
+            return
+        drawing = self.drawing
+
+        def work():
+            try:
+                self.floor_drawn.emit(drawing, name, drawing.floor(name), "")
+            except Exception as e:
+                try:
+                    self.floor_drawn.emit(drawing, name, None, str(e) or repr(e))
+                except RuntimeError:        # the window is closed
+                    pass
+        threading.Thread(target=work, daemon=True).start()
+
+    def on_floor(self, drawing, name, image, error):
+        if drawing is not self.drawing or name != self.level or self.over:      # another one was chosen meanwhile
+            return
+        self.say("Could not load this floor: " + error if error else "")
+        if image:
+            self.over = self.scene().addPixmap(QPixmap.fromImage(image))
+            self.over.setTransformationMode(Qt.SmoothTransformation)
+            self.over.setZValue(0.5)
 
     def show_plan(self, plan, exits, start, chosen=0, done=(), have=None, spawns=()):
         """start: (x, z) or None. chosen: number of the stop on the card. done: finished goals
@@ -401,5 +500,7 @@ class MapView(QGraphicsView):
 
     def place_notes(self):
         self.note.setGeometry(0, 0, self.width(), self.height())
+        self.floors.adjustSize()
+        self.floors.move(8, 8)
         self.credit.adjustSize()
         self.credit.move(8, self.height() - self.credit.height() - 8)
