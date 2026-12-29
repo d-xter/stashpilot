@@ -38,7 +38,7 @@ DEFAULTS = {"mode": "PvP", "threshold": 10000, "level": 79, "skip_wishlist": Tru
             "guide_focus": "Balanced", "guide_goal": {}, "guide_raids": 5, "guide_most": 8, "guide_pace": "Normal",
             "guide_scavs": 6, "guide_pmcs": 3, "guide_keys": 500_000, "guide_avoid": [],
             "guide_pins": {}, "guide_counts": {}, "guide_have": {},
-            "group": None, "group_name": "", "group_shared": True}
+            "group": None, "group_name": "", "group_shared": True, "group_accept": True}
 PAGES = ("home", "maps", "flips", "guide", "group")     # views that do not show the screenshot
 LABELS = {"trader": "Sell to trader", "noprice": "No flea price", "later": "Keep for flea", "flea": "Flea", "none": "Can't sell", "keep": "Keep",
           "gun": "Check gun", "key": "Key", "unknown": "Check"}
@@ -285,7 +285,12 @@ class Window(QMainWindow):
         self.maps.quests.changed.connect(lambda: self.cfg["view"] == "keys" and self.refresh())     # loaded
         self.planner.quests_wanted.connect(lambda: self.go_to_maps(None))
         self.group = Group(self.cfg, self.save_settings, self.maps.quests)
-        self.maps.friends = self.group.with_quest
+        self.maps.friends, self.maps.give = self.group.with_quest, self.group.give
+        self.maps.waiting, self.maps.given = self.group.waiting, self.group.given
+        self.maps.players = self.group.players
+        self.maps.mine.died.connect(self.group.set_dead)
+        self.group.news.connect(self.status)
+        self.group.marked.connect(self.step_marked)
         self.group.changed.connect(self.group_changed)
         self.group.problem.connect(self.status)
         self.group_page = GroupPage(self.status.emit, self.cfg, self.save_settings, self.group, self.maps.quests)
@@ -707,6 +712,12 @@ class Window(QMainWindow):
             self.pages.setCurrentWidget(self.group_page)
             self.group_page.load(MODES[self.mode.currentText()])
         return view in PAGES
+
+    def step_marked(self, goal, on, text):
+        """A friend marked a step for everyone, or took that back."""
+        self.maps.step_done(goal, on)
+        self.status.emit(text)
+        self.group.changed.emit()
 
     def group_changed(self):
         """Somebody in your group has other quests now: show that in the list beside the map."""

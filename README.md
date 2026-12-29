@@ -25,7 +25,9 @@ The home screen has two sections. Paste a stash screenshot anywhere and it opens
 - **Group**: up to five players see which quests they have together, how far everyone is and which maps suit
   the group. One makes a group and sends the code to the others. There is no account and no server to run:
   your name, quests, game mode and raid map go through the public relay [ntfy.sh](https://ntfy.sh), encrypted
-  with the group code. Anyone with the code can read them, so only give it to people you play with
+  with the group code. Anyone with the code can read them, so only give it to people you play with.
+  “Done for everyone” on a step of the map also marks it for the friends who have that quest.
+  Mark who died, and they are left out until their next raid
 - **Sync quests** (in Maps and Quest Guide): gets started, completed and failed quests from the game's logs,
   leaves out everything from before a reset, and shows the changes before saving them
 

@@ -294,6 +294,9 @@ class MapsPage(QWidget):
         self.place, self.start, self.end, self.plan, self.job, self.stop = None, None, None, None, 0, 0
         self.spawn_y, self.exits, self.fresh = 0, None, False   # exits: {name: sure} from a screenshot
         self.friends = lambda quest: []     # names of those in your group who have a quest too
+        self.waiting, self.given = lambda goal: [], lambda goal: False      # see StepCard.show_stop
+        self.players = lambda: []           # [(id, name, dead)] of your group
+        self.give = lambda goal, on: None   # marks a step for the whole group, or takes that back
         self.trip = None                # (map, map you go on to by transit), also while you look at the second one
         self.kept, self.given, self.seek = None, [], None   # spot on the first map | last pictures | quest to show
         self.grid = MapGrid(status)
@@ -404,6 +407,7 @@ class MapsPage(QWidget):
         self.card.moved.connect(self.step)
         self.card.closed.connect(lambda: self.show_stop(0))
         self.card.done.connect(self.step_done)
+        self.card.everyone.connect(self.everyone_done)
         self.text.stop_clicked.connect(self.show_stop)
         self.text.trip_clicked.connect(lambda what, to: self.set_trip(to) if what == "trip" else self.show_leg(1))
         self.planned.connect(self.on_planned)
@@ -635,6 +639,7 @@ class MapsPage(QWidget):
                 later = {q.id for q in self.shown() if q.maps and self.place not in q.maps}
                 off = off - later | set(self.off(to)) & later
             self.mine.fill(self.place, self.shown(), off, to or "", self.friends)
+            self.mine.set_players(self.players())
             self.later.start()
 
     # ---- plan
@@ -840,7 +845,7 @@ class MapsPage(QWidget):
                                 self.quests.book.places[self.place].spawns if self.asking() else ())
         if self.stop:
             self.card.show_stop(self.stop, len(self.plan.stops), self.plan.stops[self.stop - 1].tasks,
-                                self.finished(), self.plan.links)
+                                self.finished(), self.plan.links, self.waiting, self.given)
         else:
             self.card.hide()
 
@@ -868,7 +873,13 @@ class MapsPage(QWidget):
         if not n:
             self.status("This quest has no known place on this map, or it is switched off.")
 
+    def everyone_done(self, goal):
+        self.give(goal, True)
+        self.step_done(goal, True)
+
     def step_done(self, goal, on):
+        if not on and self.given(goal):
+            self.give(goal, False)      # it was not done after all, for nobody
         saved = self.quests.saved("quests_steps")
         lists = [saved, self.now()["done"]] if self.in_raid_here() else [saved]
         for l in lists:

@@ -65,9 +65,13 @@ def check(s):
     word = lambda v, most: "".join(c for c in v if c.isprintable())[:most] if isinstance(v, str) else ""
     words = lambda v: [word(i, 80) for i in v[:700] if isinstance(i, str)] if isinstance(v, list) else []
     when = lambda v: float(v) if isinstance(v, (int, float)) and 0 < v < time.time() + 86400 else 0.0
+    marks = lambda v, size: [g for g in v[:40] if isinstance(g, list) and len(g) == size and isinstance(g[0], str)] \
+        if isinstance(v, list) else []
+    gave = [[word(g[0], 80), g[1] is True, when(g[2]), words(g[3])] for g in marks(s.get("gave"), 4)]
+    dead = [[word(g[0], 40), g[1] is True, when(g[2])] for g in marks(s.get("dead"), 3)]
     out = dict(id=word(s.get("id"), 40), name=word(s.get("name"), 20).strip() or "?", mode=word(s.get("mode"), 20),
                active=words(s.get("active")), steps=words(s.get("steps")), raid=word(s.get("raid"), 40),
-               joined=when(s.get("joined")), time=when(s.get("time")), bye=s.get("bye") is True)
+               gave=gave, dead=dead, since=when(s.get("since")), joined=when(s.get("joined")), time=when(s.get("time")), bye=s.get("bye") is True)
     return out if out["id"] and out["time"] else None
 
 

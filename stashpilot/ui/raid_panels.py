@@ -6,7 +6,7 @@ import html
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import (QCheckBox, QDialog, QFrame, QHBoxLayout, QHeaderView, QLabel, QPushButton,
+from PySide6.QtWidgets import (QCheckBox, QDialog, QFrame, QHBoxLayout, QHeaderView, QLabel, QMenu, QPushButton,
                                QScrollArea, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 GOLD, GRAY = QColor(232, 184, 70), QColor(125, 125, 125)
@@ -27,6 +27,7 @@ class RaidList(QWidget):
     """Your quests for the opened map; untick the ones you are not doing this raid."""
     changed = Signal(list)              # ids that are switched off
     wanted = Signal(str)                # quest to show on the map
+    died = Signal(str, bool)            # id of a player in your group, dead or alive again
 
     def __init__(self):
         super().__init__()
@@ -36,7 +37,15 @@ class RaidList(QWidget):
         self.tree.setToolTip("Double-click a quest to see it on the map")
         box = QVBoxLayout(self)
         box.setContentsMargins(0, 0, 0, 0)
-        box.addWidget(self.title)
+        self.group = QPushButton()
+        self.group.setStyleSheet(BUTTON)
+        self.group.setToolTip("Mark who died: they are left out of the quest progress until their next raid")
+        self.group.setMenu(QMenu(self.group))
+        self.group.hide()
+        top = QHBoxLayout()
+        top.addWidget(self.title, 1)
+        top.addWidget(self.group, 0, Qt.AlignTop)
+        box.addLayout(top)
         box.addWidget(self.tree, 1)
         self.place, self.folded = None, {}
         self.tree.itemChanged.connect(self.ticked)
@@ -73,6 +82,17 @@ class RaidList(QWidget):
         self.tree.blockSignals(False)
         self.tree.verticalScrollBar().setValue(at)
 
+    def set_players(self, players):
+        """players: [(id, name, dead)] of your group, you first. Empty without one."""
+        self.group.setVisible(len(players) > 1)
+        dead = sum(d for _, _, d in players)
+        self.group.setText(f"Group: {dead} dead" if dead else "Group")
+        menu = self.group.menu()
+        menu.clear()
+        for who, name, gone in players:
+            text = ("I am" if name == "You" else name.replace("&", "&&") + " is") + (" alive again" if gone else " dead")
+            menu.addAction(text, lambda who=who, gone=gone: self.died.emit(who, not gone))
+
     def items(self):
         for n in range(self.tree.topLevelItemCount()):
             group = self.tree.topLevelItem(n)
@@ -102,6 +122,7 @@ class StepCard(QFrame):
     moved = Signal(int)                 # -1 or 1
     done = Signal(str, bool)            # goal id, finished
     closed = Signal()
+    everyone = Signal(str)              # goal id, finished by your whole group
 
     def __init__(self, parent):
         super().__init__(parent)
@@ -129,7 +150,8 @@ class StepCard(QFrame):
         close.clicked.connect(self.closed)
         self.hide()
 
-    def show_stop(self, n, count, tasks, finished, links):
+    def show_stop(self, n, count, tasks, finished, links, waiting=lambda goal: [], given=lambda goal: False):
+        """waiting: names of friends who still have to do a step. given: whether you marked it for everyone"""
         self.title.setText(f"<b style='font-size:16px;color:#e8b846'>Step {n}</b> of {count}")
         self.back.setEnabled(n > 1)
         self.next.setEnabled(n < count)
@@ -146,7 +168,18 @@ class StepCard(QFrame):
             tick.toggled.connect(lambda on, goal=goal: self.done.emit(goal, on))
             row = QHBoxLayout()
             row.addWidget(label, 1)
-            row.addWidget(tick, 0, Qt.AlignTop)
+            side = QVBoxLayout()
+            side.addWidget(tick, 0, Qt.AlignRight)
+            names = waiting(goal)
+            if names or given(goal):
+                both = QPushButton("Marked for everyone" if given(goal) else "Done for everyone", enabled=not given(goal))
+                both.setFocusPolicy(Qt.NoFocus)
+                both.setToolTip("Marked for your group. Untick “Done” to take it back for everyone." if given(goal) else
+                                f"Also marks this step as done for {', '.join(names)}")
+                both.clicked.connect(lambda _=False, goal=goal: self.everyone.emit(goal))
+                side.addWidget(both)
+            side.addStretch()
+            row.addLayout(side)
             rows.addLayout(row)
         rows.addStretch()
         self.area.setWidget(inside)

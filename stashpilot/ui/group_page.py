@@ -17,6 +17,8 @@ from .theme import DIM, GOLD, deck, font
 
 GREEN = QColor(110, 210, 120)
 QUIET, SLOW, MANY = 4000, 300_000, 120      # ms to wait before sending | the same after this many messages in a day
+GIVEN = 3 * 24 * 3600        # seconds that a step marked for everyone is passed on to those who were away
+DEAD = 3600                 # seconds that a player stays dead at most: no raid takes longer
 AGAIN = 9 * 3600            # the relay forgets after 12 hours, so say everything again before that
 BUTTON = ("QPushButton {font-weight: bold; padding: 6px 16px; background: #333; color: #ccc; border: 1px solid #555;"
           " border-radius: 5px} QPushButton:hover {background: #444} QPushButton:disabled {color: #666}")
@@ -32,6 +34,8 @@ class Group(QObject):
     received = Signal(str, object)          # code, state
     connection = Signal(str, str)           # code, "on" | "off"
     sent = Signal(str, object, str)         # code, what was sent, error
+    news = Signal(str)                      # something to tell you
+    marked = Signal(str, bool, str)         # a friend marked a step for everyone: your goal id, done, text to show
 
     def __init__(self, cfg, save, quests):
         super().__init__()
@@ -45,11 +49,14 @@ class Group(QObject):
         self.received.connect(self.on_received)
         self.connection.connect(self.on_connection)
         self.sent.connect(self.on_sent)
+        quests.changed.connect(self.take)       # the quests are loaded
         if self.now():
             self.connect_()
 
     def now(self):
-        """The group you are in: {code, id, joined, members: {id: state}, sent: the others heard of you}, or None"""
+        """The group you are in, or None: {code, id, joined, members: {id: state}, sent: the others heard of you,
+        gave: [[goal, done, time, ids of the dead]] steps you marked for everyone,
+        dead: [[member, dead, time, start of your raid]] who you marked as dead or alive, taken: {member/goal: [time, your goal or ""]}}"""
         return self.cfg["group"]
 
     def server(self):
@@ -101,7 +108,7 @@ class Group(QObject):
             steps = [s for s in steps if s in goals]
         raid = self.cfg["raid"]
         return dict(id=g["id"], name=self.cfg["group_name"], mode=mode, active=list(active), steps=list(steps),
-                    raid=raid["place"] if raid and raid["mode"] == mode else "", joined=g["joined"], time=time.time())
+                    raid=raid["place"] if raid and raid["mode"] == mode else "", gave=g.get("gave", []), dead=self.marks(), since=self.raid_start(), joined=g["joined"], time=time.time())
 
     @staticmethod
     def same(a, b):
@@ -172,13 +179,105 @@ class Group(QObject):
             return []
         me = self.state()
         ids = {q.id for q in self.quests.book.quests if plain(q.name) == plain(quest.name)} if self.quests.book else {quest.id}
-        return [m["name"] for m in self.members()[1:] if m["mode"] == me["mode"] and ids & set(m["active"])]
+        return [m["name"] for m in self.members()[1:] 
+                if m["mode"] == me["mode"] and ids & set(m["active"]) and not self.is_dead(m)]
+
+    # ---- who is dead
+    def raid_start(self):
+        """When your raid began, also after a transit. 0 if you are not in one."""
+        raid = self.cfg["raid"]
+        return (raid["been"][0] if raid.get("been") else raid)["since"] if raid else 0
+
+    def marks(self):
+        """Who you marked as dead or alive, until you begin another raid."""
+        start = self.raid_start()
+        return [[who, dead, when] for who, dead, when, raid in self.now().get("dead", [])
+                if time.time() - when < DEAD and (not start or start == raid)]
+
+    def is_dead(self, member):
+        """The last one to say something about it is right, until this player begins another raid."""
+        said = [mark for m in self.others() for mark in m.get("dead", [])] + self.marks()
+        said = [(when, dead) for who, dead, when in said
+                if who == member["id"] and time.time() - when < DEAD and when > member.get("since", 0)]
+        return bool(said) and max(said)[1]
+
+    def set_dead(self, who, dead):
+        if self.now():
+            self.now()["dead"] = [m for m in self.now().get("dead", []) if m[0] != who and time.time() - m[2] < DEAD] \
+                + [[who, dead, time.time(), self.raid_start()]]
+            self.save()
+            self.note()
+            self.changed.emit()
+
+    def players(self):
+        """-> [(id, name, dead)], you first"""
+        return [(m["id"], "You" if n == 0 else m["name"], self.is_dead(m)) for n, m in enumerate(self.members())]
+
+    # ---- steps for everyone
+    def twins(self, goal):
+        """This step in the USEC and BEAR version of its quest. -> [(quest, goal)]"""
+        book = self.quests.book
+        quest = book and next((q for q in book.quests if any(g.id == goal for g in q.goals)), None)
+        if not quest:
+            return []
+        n = [g.id for g in quest.goals].index(goal)
+        return [(quest, quest.goals[n])] + [
+            (q, q.goals[n]) for q in book.quests
+            if q is not quest and plain(q.name) == plain(quest.name) and len(q.goals) == len(quest.goals)]
+
+    def waiting(self, goal):
+        """Names of the others who still have to do this step: not the dead, and nobody once you are."""
+        if not self.now() or not self.quests.book or self.is_dead(self.state()):
+            return []
+        same = self.twins(goal)
+        return [m["name"] for m in self.members()[1:] if m["mode"] == self.quests.mode and not self.is_dead(m) and any(
+            q.id in m["active"] and g.id not in m["steps"] for q, g in same)]
+
+    def given(self, goal):
+        """Whether you marked this step for everyone."""
+        return bool(self.now()) and any(i == goal and on for i, on, *_ in self.now().get("gave", []))
+
+    def give(self, goal, on=True):
+        """Marks a step for everyone who has the quest, or takes that back."""
+        if self.now() and self.given(goal) != on:
+            old = [g for g in self.now().get("gave", []) if g[0] != goal and time.time() - g[2] < GIVEN]
+            self.now()["gave"] = old[-19:] + [
+                [goal, on, time.time(), [m["id"] for m in self.others() if self.is_dead(m)]]]
+            self.save()
+            self.note()
+
+    def take(self):
+        """Steps that the others marked for everyone. Each one counts once, so you can undo it for yourself."""
+        g, book = self.now(), self.quests.book
+        todo = [(m, *gave) for m in self.others() for gave in m.get("gave", [])
+                if gave[2] > g["joined"] and gave[2] > g.get("taken", {}).get(f"{m['id']}/{gave[0]}", [0])[0]] if g else []
+        if not todo:
+            return
+        if not book:
+            self.quests.load(MODES[self.cfg["mode"]])       # calls this again
+            return
+        for m, goal, on, when, dead in todo:
+            if m["mode"] != book.mode:
+                continue                    # when you play that mode again
+            taken = g.setdefault("taken", {})
+            key, steps, mine = f"{m['id']}/{goal}", self.quests.saved("quests_steps"), ""
+            before = taken.get(key, [0, ""])[1]
+            if on and self.cfg["group_accept"] and g["id"] not in dead:
+                active = self.quests.active()
+                mine = next((t.id for q, t in self.twins(goal) if q.id in active and t.id not in steps), "")
+            taken[key] = [when, mine]
+            change = mine if on else before if before in steps else ""
+            if change:
+                text = next(f"{q.name}, {t.text}" for q, t in self.twins(change) if t.id == change)
+                self.marked.emit(change, on, f"{m['name']} marked this as done for everyone: {text}" if on else
+                                 f"{m['name']} took this back, it is not done after all: {text}")
+        self.save()
 
     def on_received(self, code, state):
         g = self.now()
         if not g or g["code"] != code or state["id"] == g["id"]:
             return
-        old = g["members"].get(state["id"])
+        old, before = g["members"].get(state["id"]), {who: dead for who, _, dead in self.players()}
         if old and old["time"] >= state["time"]:
             return
         if state["bye"]:
@@ -188,6 +287,11 @@ class Group(QObject):
         else:
             g["members"][state["id"]] = state
         self.save()
+        self.take()
+        for who, name, dead in self.players():
+            if dead != before.get(who, False):
+                self.news.emit(("You are" if name == "You" else f"{name} is") + (
+                    f" dead, says {state['name']}: left out of the quest progress of this raid" if dead else " back in"))
         self.changed.emit()
 
     def on_connection(self, code, status):
@@ -322,9 +426,13 @@ class GroupPage(QWidget):
         self.search = QLineEdit(placeholderText="Search quest or trader", clearButtonEnabled=True)
         self.search.setMaximumWidth(260)
         self.search.textChanged.connect(lambda: self.fill_quests())
+        self.accept = QCheckBox("Friends can mark steps as done for me", checked=self.cfg["group_accept"])
+        self.accept.setToolTip("When a friend presses “Done for everyone” on a step that you have too.\n"
+                               "You can always undo it above the map.")
+        self.accept.toggled.connect(self.accept_toggled)
         bar = QHBoxLayout()
         bar.addWidget(QLabel("Map"))
-        for w in (self.places, self.shared):
+        for w in (self.places, self.shared, self.accept):
             bar.addWidget(w)
         bar.addStretch()
         bar.addWidget(self.search)
@@ -356,6 +464,10 @@ class GroupPage(QWidget):
         self.save()
         self.fill_quests()
 
+    def accept_toggled(self, on):
+        self.cfg["group_accept"] = on
+        self.save()
+
     def place_clicked(self, place):
         self.places.setCurrentText(place)
 
@@ -381,18 +493,27 @@ class GroupPage(QWidget):
         modes = {v: k for k, v in MODES.items()}
         for n, m in enumerate(people):
             card = QFrame(objectName="player")
-            raid = m["raid"]
+            dead = self.group.is_dead(m)
+            raid = "" if dead else m["raid"]
             card.setStyleSheet("#player {background: #1a1b19; border: 1px solid %s; border-left: 3px solid %s}" % (
-                ("#a33a2c", "#e0503c") if raid else ("#3e3f3a", "#f2b91e" if n == 0 else "#77786f")))
+                ("#3e3f3a", "#55564f") if dead else ("#a33a2c", "#e0503c") if raid else ("#3e3f3a", "#f2b91e" if n == 0 else "#77786f")))
             seen = "you" if n == 0 else "updated " + (
                 "just now" if time.time() - m["time"] < 90 else age(time.time() - m["time"]) + " ago")
             other = "" if m["mode"] == people[0]["mode"] else " &nbsp;<span style='color:#ffb04a'>other game mode</span>"
             text = QLabel(f"<b style='font-size:16px'>{html.escape(m['name'])}</b> &nbsp;<span style='color:#92907f'>{seen}</span>"
                           f"<br>{len(m['active'])} quests, {html.escape(modes.get(m['mode'], '?'))}{other}"
-                          + (f"<br><span style='color:#ff8a78'><b>In raid: {html.escape(raid)}</b></span>" if raid else ""))
-            inside = QVBoxLayout(card)
+                          + (f"<br><span style='color:#ff8a78'><b>In raid: {html.escape(raid)}</b></span>" if raid else "")
+                          + ("<br><b style='color:#ff8a78'>Dead</b>, left out of this raid" if dead else ""))
+            inside = QHBoxLayout(card)
             inside.setContentsMargins(12, 7, 12, 8)
-            inside.addWidget(text)
+            inside.addWidget(text, 1)
+            text.setEnabled(not dead)
+            mark = QPushButton("Alive" if dead else "I died" if n == 0 else "Died")
+            mark.setToolTip("Back in: counts for the quests again" if dead else
+                            "Leaves this player out of the quest progress until their next raid")
+            mark.setStyleSheet(BUTTON.replace("6px 16px", "4px 9px"))
+            mark.clicked.connect(lambda _=False, who=m["id"], dead=dead: self.group.set_dead(who, not dead))
+            inside.addWidget(mark, 0, Qt.AlignTop)
             self.players.addWidget(card, 1)
         for _ in range(group.MOST - len(people)):
             free = QLabel("Free place", alignment=Qt.AlignCenter)
@@ -403,6 +524,7 @@ class GroupPage(QWidget):
     def rows(self):
         """-> [(quest, [None or (steps done, steps) for each player])] for the players in your game mode"""
         people = [m for m in self.group.members() if m["mode"] == self.quests.mode]
+        people = [m for n, m in enumerate(people) if n == 0 or not self.group.is_dead(m)]
         same = {}               # USEC and BEAR have their own version of some quests
         for q in self.quests.book.quests:
             same.setdefault(plain(q.name), []).append(q)
@@ -436,7 +558,8 @@ class GroupPage(QWidget):
                 if top else "") if len(people) > 1 else
             "<span style='font-size:17px'><b>Nobody else here yet</b></span> &nbsp; Send the group code to your friends."
             if len(self.group.members()) < 2 else
-            "<span style='font-size:17px'><b>The others play in another game mode</b></span>")
+            "<span style='font-size:17px'><b>Nobody to compare with now</b></span> &nbsp; The others are dead or play in "
+            "another game mode.")
         chosen = self.places.currentText()
         self.places.blockSignals(True)
         self.places.clear()
