@@ -1,5 +1,8 @@
 # StashPilot
 
+> **If you paid for this software you got scammed.** StashPilot is free and 100% open source.
+> The real one is only at [github.com/d-xter/stashpilot](https://github.com/d-xter/stashpilot).
+
 A Windows desktop helper for Escape from Tarkov. It works from screenshots you paste, public data
 and, when you press “Sync quests”, the log files that the game writes. It does not touch the running game.
 

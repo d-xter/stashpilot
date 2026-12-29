@@ -29,6 +29,7 @@ from .guns_page import GunsPage
 from .home_page import SECTIONS, VIEWS, HomePage, section_of
 from ..core.keys import KeyGuide
 from .maps_page import MapsPage
+from .notice import Notice
 from .tour import Step, Tour
 from ..core.prices import MODES, TTL, Market, age, downloaded
 
@@ -48,7 +49,7 @@ DEFAULTS = {"mode": "PvP", "edition": "Standard", "threshold": 10000, "level": 7
             "loot_what": "money", "loot_docs_off": [], "loot_box": "Safe", "loot_item": "", "loot_minutes": 20,
             "loot_quests": False, "way_loot": "", "way_detour": "Some detour",
             "group": None, "group_name": "", "group_shared": True, "group_accept": True,
-            "tour_seen": False}
+            "tour_seen": False, "notice_seen": False}
 MAP_VIEWS = {"maps": "quests", "loot": "loot", "docs": "docs"}      # one page, for different things
 PAGES = ("home", *MAP_VIEWS, "flips", "hideout", "guide", "group", "guns")     # views that do not show the screenshot
 LABELS = {"trader": "Sell to trader", "noprice": "No flea price", "later": "Keep for flea", "flea": "Flea", "none": "Can't sell", "keep": "Keep",
@@ -404,6 +405,10 @@ class Window(QMainWindow):
                  "Here it can also play this tutorial again.", lambda: [self.how])]
 
     def first_tour(self):
+        if not self.cfg["notice_seen"]:
+            Notice(self).exec()
+            self.cfg["notice_seen"] = True
+            self.save_settings()
         if not self.cfg["tour_seen"]:
             self.start_tour()
 

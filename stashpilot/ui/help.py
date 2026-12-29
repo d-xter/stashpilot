@@ -17,6 +17,7 @@ HELP = {
         "Pick a section, or one of the tools listed on it.",
         "Paste a stash screenshot anywhere with <b>Ctrl+V</b>, and it opens in Stash.",
         "Get your quests in once: Quests, Quest Guide, <b>Sync quests</b>. Much of the app gets better with them."], [
+        "StashPilot is free and open source. If you paid for this software you got scammed.",
         "Every page has this button, with its own explanation.",
         "Alt+Home brings you back here."]),
     "trader": ("Sell to traders", "Shows which trader pays the most for each item in your stash.", [
