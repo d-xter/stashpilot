@@ -90,7 +90,7 @@ A screenshot can also be scanned without the window:
 stashpilot/
   core/     prices, screenshot scanning, keys, quests, game logs, routes and the raid planner
   ui/       the window (window.py), the home screen with its list of sections (home_page.py) and the pages
-  assets/   the icon sheets, and in icons/ the separate icons cut from them
+  assets/   the sheet with the look of the app, and cut from it: icons/ (white, they get their colour in ui/theme.py) and art/
   paths.py  where settings and downloads are kept
 ```
 

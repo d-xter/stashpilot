@@ -113,7 +113,7 @@ class LootPanel(QWidget):
                 where = [name for name in book.spots if kind in book.papers_on(name)]
                 t.setText(f"{kind}: {on} places here" if on else kind if not place else f"{kind}: not on this map")
                 t.setToolTip("Lies on " + ", ".join(where))
-                t.setStyleSheet("" if on or not place else "color: #777")
+                t.setStyleSheet("" if on or not place else "color: #6e7c86")
         self.filling = False
         self.arrange()
 
@@ -145,7 +145,7 @@ class LootPanel(QWidget):
             text = "Only things that lie loose. Set your levels in Stash, Hideout and sync your quests to fill this list."
         elif what == loot.MONEY:
             text = "What a place is worth is an estimate, to compare places. Some may be behind a locked door."
-        self.note.setText(f"<span style='color:#92907f'>{text}</span>")
+        self.note.setText(f"<span style='color:#a8b2bb'>{text}</span>")
 
     def goal(self, needed):
         """What to search for. needed: {item id: [Use]}. -> Aim"""

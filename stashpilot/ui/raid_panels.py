@@ -5,13 +5,11 @@ Nothing here looks at the game: the clock starts when you press the button.
 import html
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (QCheckBox, QDialog, QFrame, QHBoxLayout, QHeaderView, QLabel, QMenu, QPushButton,
                                QScrollArea, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
-GOLD, GRAY, BLUE = QColor(232, 184, 70), QColor(125, 125, 125), QColor(120, 185, 235)
-BUTTON = ("QPushButton {font-weight: bold; padding: 5px 14px; background: #333; color: #ddd; border: 1px solid #555;"
-          " border-radius: 5px} QPushButton:hover {background: #444} QPushButton:disabled {color: #666}")
+from .theme import BLUE, DIM, GOLD, SOFT, look, tool
+
 
 
 def tree(*headers):
@@ -39,7 +37,7 @@ class RaidList(QWidget):
         box = QVBoxLayout(self)
         box.setContentsMargins(0, 0, 0, 0)
         self.group = QPushButton()
-        self.group.setStyleSheet(BUTTON)
+        look(self.group, "menu")
         self.group.setToolTip("Mark who died: they are left out of the quest progress until their next raid")
         self.group.setMenu(QMenu(self.group))
         self.group.hide()
@@ -109,7 +107,7 @@ class RaidList(QWidget):
         for i in self.items():
             total += 1
             on += i.checkState(0) == Qt.Checked
-            i.setForeground(0, GRAY if i.checkState(0) != Qt.Checked else BLUE if i.data(0, Qt.UserRole) in self.theirs else GOLD)
+            i.setForeground(0, DIM if i.checkState(0) != Qt.Checked else BLUE if i.data(0, Qt.UserRole) in self.theirs else GOLD)
         self.title.setText("<span style='font-size: 17px'><b>This raid</b></span><br>" + (
             f"{on} of {total} quests switched on. The {len(self.theirs)} in blue are from your group. Untick what you do not want to see."
             if self.theirs else f"{on} of your {total} quests switched on. Untick the ones you are not doing now." if total else
@@ -126,7 +124,7 @@ class RaidList(QWidget):
 
 def way_text(doors):
     """The ways in and out of a bunker before a step, "" without any"""
-    return "<br>".join(f"<span style='color:#5aaaff'><b>{'↓ Go down' if down else '↑ Go up'}:</b> {html.escape(name)}</span>"
+    return "<br>".join(f"<span style='color:#5eb3ff'><b>{'↓ Go down' if down else '↑ Go up'}:</b> {html.escape(name)}</span>"
                        for name, _, down in doors)
 
 
@@ -140,15 +138,11 @@ class StepCard(QFrame):
 
     def __init__(self, parent):
         super().__init__(parent)
-        self.setObjectName("card")
-        self.setStyleSheet("#card {background: rgba(18, 20, 22, 240); border: 2px solid #f2b91e; border-radius: 10px}"
-                           "QLabel, QCheckBox {color: #eee; background: transparent; font-size: 14px}"
-                           "QScrollArea, #tasks {background: transparent; border: 0}" + BUTTON)
-        self.back, self.next = QPushButton("◀"), QPushButton("▶")
+        look(self, "float")
+        self.setStyleSheet("QLabel, QCheckBox {font-size: 14px} #tasks {background: transparent}")
+        self.back, self.next = tool("back", "Step before (left arrow key)"), tool("onward", "Next step (right arrow key)")
         self.title = QLabel(alignment=Qt.AlignCenter)
-        close = QPushButton("✕")
-        self.back.setToolTip("Step before (left arrow key)")
-        self.next.setToolTip("Next step (right arrow key)")
+        close = tool("close", "Close")
         top = QHBoxLayout()
         for w, stretch in ((self.back, 0), (self.title, 1), (self.next, 0), (close, 0)):
             w.setFocusPolicy(Qt.NoFocus)        # the arrow keys stay with the map
@@ -169,7 +163,7 @@ class StepCard(QFrame):
         """waiting: names of friends who still have to do a step. given: whether you marked it for everyone
         doors: ways in and out of a bunker on the way there. theirs: {goal: names} of steps that only others need.
         skip: whether steps can be skipped"""
-        self.title.setText(f"<b style='font-size:16px;color:#e8b846'>Step {n}</b> of {count}")
+        self.title.setText(f"<b style='font-size:16px;color:#f5c542'>Step {n}</b> of {count}")
         self.back.setEnabled(n > 1)
         self.next.setEnabled(n < count)
         inside = QWidget(objectName="tasks")
@@ -179,8 +173,8 @@ class StepCard(QFrame):
             rows.addWidget(QLabel(way_text(doors), wordWrap=True))
         for quest, text, floor, goal in tasks:
             e, link = html.escape, links.get(quest, "")
-            name = f"<a href='{e(link)}' style='color:#8fb4d8;text-decoration:none'>{e(quest)}</a>" if link else e(quest)
-            who = f" <span style='color:#78b9eb'>· for {e(', '.join(theirs[goal]))}</span>" if goal in theirs else ""
+            name = f"<a href='{e(link)}' style='color:#5eb3ff;text-decoration:none'>{e(quest)}</a>" if link else e(quest)
+            who = f" <span style='color:#5eb3ff'>· for {e(', '.join(theirs[goal]))}</span>" if goal in theirs else ""
             label = QLabel(f"<b>{name}</b>{who}{f' &nbsp;[{e(floor)}]' if floor else ''}<br>{e(text)}",
                            wordWrap=True, openExternalLinks=True)
             tick = QCheckBox("Done", checked=goal in finished)
@@ -259,7 +253,7 @@ class LeaveDialog(QDialog):
                     line.setData(0, Qt.UserRole + 1, g.id)
                     line.setCheckState(0, Qt.Checked if g.id in finished else Qt.Unchecked)
                     line.setToolTip(0, g.text)
-                    line.setForeground(0, QColor(175, 175, 170))
+                    line.setForeground(0, SOFT)
             group.setExpanded(quests is raid_quests)
         self.list.blockSignals(False)
         box.addWidget(self.list, 3)
@@ -274,11 +268,9 @@ class LeaveDialog(QDialog):
         box.addWidget(self.new, 2)
         row = QHBoxLayout()
         cancel, ok = QPushButton("Back to raid"), QPushButton("Save and leave raid")
-        for b in (cancel, ok):
-            b.setStyleSheet(BUTTON)
+        look(ok, "main")
         ok.setDefault(True)
         sync = QPushButton("Leave raid and sync quests")
-        sync.setStyleSheet(BUTTON)
         sync.setToolTip("Keeps the steps you ticked, and takes the completed and new quests from the game's log files.\n"
                         "First hand your quests in at the traders: the game only writes them down then.")
         self.to_sync = False

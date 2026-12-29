@@ -13,9 +13,8 @@ from PySide6.QtWidgets import (QButtonGroup, QFrame, QGraphicsItem, QGraphicsSce
 
 from ..core import planner
 from ..core import prices
-from .theme import icon
+from .theme import BACK, BLUE, EDGE2, FIELD, GOLD, GREEN, TEXT, icon, look
 
-GOLD, GREEN, BLUE = QColor(232, 184, 70), QColor(95, 200, 110), QColor(90, 170, 255)
 LONG_SIDE = 3200        # pixels of the drawing; enough to zoom in on a building
 
 
@@ -167,7 +166,7 @@ class Marker(QGraphicsItem):
             return QRectF(-20, -20, 40, 40) if self.kind == "stop" else QRectF(-11, -11, 22, 22)
         if self.kind == "label":
             return QRectF(-self.wide / 2 - 4, -10, self.wide + 8, 20)
-        return QRectF(-10, -11, self.wide + 28, 22)
+        return QRectF(-12, -12, self.wide + 34, 24)
 
     def paint(self, p, *_):
         p.setRenderHint(QPainter.Antialiasing)
@@ -176,37 +175,48 @@ class Marker(QGraphicsItem):
             path = QPainterPath()
             path.addText(-self.wide / 2, 5, self.font, self.text)
             p.strokePath(path, QPen(QColor(0, 0, 0, 190), 3))
-            p.fillPath(path, QColor(235, 235, 230))
+            p.fillPath(path, TEXT)
         elif self.kind == "spawn":
             p.setPen(QPen(Qt.black, 1.5))
             p.setBrush(BLUE)
             p.drawEllipse(QPointF(0, 0), 9, 9)
             p.drawText(QRectF(-10, -10, 20, 20), Qt.AlignCenter, "?")
         elif self.kind == "stop":
-            p.setPen(QPen(Qt.black, 2))
-            p.setBrush(QColor(120, 125, 120) if self.done else GOLD)
-            if self.strong:             # the one on the card
-                p.setPen(QPen(Qt.white, 3))
-                p.drawEllipse(QPointF(0, 0), 17, 17)
-                p.setPen(QPen(Qt.black, 2))
-            else:
-                p.drawEllipse(QPointF(0, 0), 13, 13)
+            color, size = EDGE2 if self.done else GOLD, 16 if self.strong else 12     # larger: the one on the card
+            p.setPen(QPen(QColor(11, 13, 15, 210), 7))
+            p.drawEllipse(QPointF(0, 0), size + 1, size + 1)
+            p.setPen(QPen(TEXT if self.strong else color, 2))       # a ring around it
+            p.setBrush(BACK)
+            p.drawEllipse(QPointF(0, 0), size + 1, size + 1)
+            p.setPen(Qt.NoPen)
+            p.setBrush(color)
+            p.drawEllipse(QPointF(0, 0), size - 2, size - 2)
+            p.setPen(BACK)
             p.drawText(QRectF(-14, -14, 28, 28), Qt.AlignCenter, "✓" if self.done else self.text)
         else:
-            color = BLUE if self.kind in ("start", "door") else QColor(120, 125, 120) if self.closed else GREEN
+            transit = self.text.startswith("Transit to ")
+            color = BLUE if self.kind == "door" or transit else EDGE2 if self.closed else GREEN
             p.setPen(QPen(Qt.black, 1.5))
             p.setBrush(color)
             if self.kind == "exit":
                 p.setOpacity(0.45 if self.closed else 1)
-                icon("to_map" if self.text.startswith("Transit to ") else "exit").paint(p, -10, -10, 19, 19)
+                p.drawRoundedRect(QRectF(-10, -10, 20, 20), 4, 4)
+                icon("transit" if transit else "exit", BACK.name()).paint(p, -8, -8, 16, 16)
                 p.setOpacity(1)
+            elif self.kind == "start":
+                p.setPen(QPen(color, 2.5))
+                p.setBrush(BACK)
+                p.drawEllipse(QPointF(0, 0), 9, 9)
+                p.setPen(Qt.NoPen)
+                p.setBrush(color)
+                p.drawPolygon([QPointF(0, -5), QPointF(4.5, 4), QPointF(0, 2), QPointF(-4.5, 4)])
             else:
                 p.drawEllipse(QPointF(0, 0), 6, 6)
-            back = QRectF(9, -9, self.wide + 8, 18)
+            back = QRectF(12, -9, self.wide + 8, 18)
             p.setPen(Qt.NoPen)
-            p.setBrush(color if self.strong else QColor(15, 20, 15, 190))
+            p.setBrush(color if self.strong else QColor(11, 13, 15, 205))
             p.drawRoundedRect(back, 4, 4)
-            p.setPen(Qt.black if self.strong else color)
+            p.setPen(BACK if self.strong else color)
             p.drawText(back, Qt.AlignCenter, self.text)
 
 
@@ -224,7 +234,7 @@ class MapView(QGraphicsView):
         super().__init__()
         self.setScene(QGraphicsScene(self))
         self.setFrameShape(QFrame.NoFrame)
-        self.setBackgroundBrush(QBrush(QColor(20, 22, 24)))
+        self.setBackgroundBrush(QBrush(FIELD))
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.setDragMode(QGraphicsView.ScrollHandDrag)
@@ -236,15 +246,13 @@ class MapView(QGraphicsView):
         self.transits = True        # whether a route may end at a transit
         self.note = QLabel(self)
         self.note.setAlignment(Qt.AlignCenter)
-        self.note.setStyleSheet("color: #ddd; font-size: 16px; background: transparent")
+        self.note.setStyleSheet("color: #ebe8e6; font-size: 16px; background: transparent")
         self.credit = QLabel(self)
-        self.credit.setStyleSheet("color: #aaa; background: rgba(0,0,0,120); padding: 2px 6px")
+        self.credit.setStyleSheet("color: #a8b2bb; background: rgba(11,13,15,150); padding: 2px 6px")
         self.drawn.connect(self.on_drawn)
         self.floor_drawn.connect(self.on_floor)
         self.level, self.over = "", None        # floor you look at ("" is the ground) and its picture
-        self.floors = QFrame(self)
-        self.floors.setStyleSheet("QFrame { background: rgba(0,0,0,150) } QPushButton { padding: 3px 10px; min-height: 18px }"
-                                  "QPushButton:checked { background: #e8b846; color: black }")
+        self.floors = look(QFrame(self), "card")
         self.floors.setCursor(Qt.ArrowCursor)
         column = QVBoxLayout(self.floors)
         column.setContentsMargins(5, 5, 5, 5)
@@ -311,6 +319,7 @@ class MapView(QGraphicsView):
         above = [n for n in names if not planner.BELOW.search(n)]
         for name in above[::-1] + [""] + [n for n in names if n not in above][::-1]:
             b = QPushButton(name or ("Infirmary (0)" if self.slug == "icebreaker" else "Ground floor"))
+            look(b, "part")
             b.setCheckable(True)
             b.setProperty("floor", name)
             b.setChecked(not name)

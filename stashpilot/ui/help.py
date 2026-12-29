@@ -3,7 +3,7 @@ from PySide6.QtCore import QEvent, QSize, Qt, Signal
 from PySide6.QtGui import QFont, QKeySequence, QShortcut
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QWidget
 
-from .theme import deck, font
+from .theme import deck, font, look, tool
 
 SCAN = "In the game, open your stash and press <b>Win+Shift+S</b> to take a screenshot. Then press <b>Ctrl+V</b> here."
 CHECK = "<b>Orange</b> means: look yourself. The item was not read for sure, or its value depends on what is on it."
@@ -128,6 +128,7 @@ class HelpButton(QPushButton):
 
     def __init__(self):
         super().__init__("How does this work?", checkable=True)
+        self.setObjectName("how")
         deck(self, "help")
         self.full = self.text()
         self.setToolTip("What this page is for and how to use it (F1)")
@@ -156,14 +157,13 @@ class HelpPanel(QFrame):
 
     def __init__(self, parent, top):
         """top: the bar that it hangs under"""
-        super().__init__(parent, objectName="help")
+        super().__init__(parent)
         self.top, self.view = top, ""
-        self.setStyleSheet("#help {background: #1b1c1a; border: 2px solid #f2b91e; border-radius: 8px}"
-                           "#help QLabel {color: #e4e1d4} #help #text {font-size: 14px} #help QScrollArea, #help #inside {background: transparent; border: 0}")
+        look(self, "float")
+        self.setStyleSheet("#text {font-size: 14px} #inside {background: transparent}")
         self.title = QLabel(objectName="title")
         self.title.setFont(font(21, QFont.Bold, 1))
-        close = QPushButton("✕")
-        close.setToolTip("Close (Esc)")
+        close = tool("close", "Close (Esc)")
         close.clicked.connect(self.closed)
         head = QHBoxLayout()
         head.addWidget(self.title, 1)
@@ -192,10 +192,10 @@ class HelpPanel(QFrame):
         self.view = view
         title, about, steps, tips = HELP[view]
         self.title.setText(title)
-        row = "<tr><td valign=top style='color:#f2b91e; padding-right: 9px'><b>{}</b></td><td style='padding-bottom: 7px'>{}</td></tr>".format
+        row = "<tr><td valign=top style='color:#5eb3ff; padding-right: 9px'><b>{}</b></td><td style='padding-bottom: 7px'>{}</td></tr>".format
         self.text.setText(
-            f"<p style='font-size:15px; margin-top:0'>{about}</p><p style='color:#f2b91e'><b>How to use it</b></p><table>"
-            + "".join(row(n, s) for n, s in enumerate(steps, 1)) + "</table><p style='color:#f2b91e'><b>Good to know</b></p><table>"
+            f"<p style='font-size:15px; margin-top:0'>{about}</p><p style='color:#5eb3ff'><b>How to use it</b></p><table>"
+            + "".join(row(n, s) for n, s in enumerate(steps, 1)) + "</table><p style='color:#5eb3ff'><b>Good to know</b></p><table>"
             + "".join(row("•", t) for t in tips) + "</table>")
         self.play.setVisible(view == "home")
         self.area.verticalScrollBar().setValue(0)

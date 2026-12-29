@@ -9,17 +9,14 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QC
 
 from ..core import needs, scan
 from ..core.guide import MONEY, ROUBLES
-from .flips_page import AMBER, GRAY, GREEN, Cell
+from .flips_page import Cell
 from .quest_sync import SyncButton
-from .theme import icon
+from .theme import GOLD, GREEN, SOFT, icon, look
 
 HEADERS = ["Item", "Needed", "In last scan", "Found in raid", "Flea price each", "Needed for"]
 WIDTHS = (290, 70, 95, 100, 115)
 SHOW = {"Hideout and quests": (needs.HIDEOUT, needs.QUEST), "Only hideout": (needs.HIDEOUT,), "Only quests": (needs.QUEST,)}
 SEASONAL = {"christmas-tree"}       # only stands there in winter: not counted until you want it
-LEVEL = ("QPushButton {background: #232421; color: #92907f; border: 1px solid #45463f; padding: 4px 0; min-width: 27px}"
-         " QPushButton:hover {border-color: #f2b91e; color: #f0ede0}"
-         " QPushButton:checked {background: #f2b91e; color: black; font-weight: bold; border-color: #f2b91e}")
 
 
 class StationRow(QFrame):
@@ -41,7 +38,7 @@ class StationRow(QFrame):
         self.group = QButtonGroup(self)
         for n in range(station.top + 1):
             b = QPushButton(str(n), checkable=True)
-            b.setStyleSheet(LEVEL)
+            look(b, "level")
             b.setCursor(Qt.PointingHandCursor)
             self.group.addButton(b, n)
             row.addWidget(b)
@@ -55,7 +52,7 @@ class StationRow(QFrame):
         full = level == self.station.top
         self.want.setChecked(want and not full)
         self.want.setEnabled(not full)
-        color = "#6ed278" if full else "#e4e1d4" if want else "#777"
+        color = "#70d67a" if full else "#ebe8e6" if want else "#6e7c86"
         self.name.setText(f"<span style='color:{color}'>{html.escape(self.station.name)}{'  ✓' if full else ''}</span>")
         for n, tip in enumerate(tips, 1):
             self.group.button(n).setToolTip(tip if n > given else "Comes with your edition of the game")
@@ -106,6 +103,7 @@ class HideoutPage(QWidget):
         bar.addWidget(self.search)
         self.info = QLabel(wordWrap=True)
         self.table = QTableWidget(0, len(HEADERS))
+        self.table.setWordWrap(False)
         self.table.setHorizontalHeaderLabels(HEADERS)
         for n, width in enumerate(WIDTHS):
             self.table.setColumnWidth(n, width)
@@ -288,10 +286,10 @@ class HideoutPage(QWidget):
                 if 0 < col < 5:
                     c.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
                 if col == 2:
-                    c.setForeground(GREEN if seen >= count else AMBER)
+                    c.setForeground(GREEN if seen >= count else GOLD)
                 elif col == 5:
                     kinds_here = {u.kind for u in group}
-                    c.setForeground(QColor(*scan.NEEDED[kinds_here.pop()]) if len(kinds_here) == 1 else GRAY.lighter(150))
+                    c.setForeground(QColor(*scan.NEEDED[kinds_here.pop()]) if len(kinds_here) == 1 else SOFT)
                 t.setItem(n, col, c)
         t.horizontalHeader().setSortIndicator(-1, Qt.AscendingOrder)    # as sorted above until a heading is clicked
         t.setSortingEnabled(True)
@@ -307,7 +305,7 @@ class HideoutPage(QWidget):
             f"<span style='font-size: 17px'><b>{len(rows)} different item{'s' * (len(rows) != 1)} still needed</b></span>"
             + (f", and {money:,} ₽ for building" if money else "")
             + (f"<br>Buying what does not have to be found in raid costs about {cost:,} ₽ on the flea." if cost else "")
-            + "".join(f"<br><span style='color:#e8b846'>{h}</span>" for h in hints))
+            + "".join(f"<br><span style='color:#f5c542'>{h}</span>" for h in hints))
         self.filter()
 
     def filter(self):

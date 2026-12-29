@@ -4,28 +4,23 @@ import re
 import threading
 
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont
+from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QComboBox, QFrame, QGridLayout,
                                QHBoxLayout, QHeaderView, QLabel, QLineEdit, QPushButton, QSpinBox, QTreeWidget,
                                QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from ..core import guns
-from ..core.scan import text_on, trader_color
-from .flips_page import AMBER, GRAY, GREEN
-from .hideout_page import LEVEL
+from ..core.scan import trader_color
 from .quest_sync import SyncButton
 from .sight_dialog import SightDialog
-from .theme import deck, icon
+from .theme import DIM, GOLD, GREEN, RED, TEXT, deck, icon, look, paint_cell
 
 COLUMNS = ["Part", "Slot", "Ergonomics", "Recoil", "Price", "Where"]
 WIDTHS = (330, 110, 85, 65, 90)
 BEST, QUESTS = "best", "quests"
-RED = QColor(255, 120, 105)
 STATES = {"mine": "you have it", "new": "later", "done": "done"}
 KINDS = {"L M G": "Machine gun", "S A W": "Machine gun", "Revolver Pistol": "Revolver", "Revolver Shotgun": "Revolver",
          "Revolver Launcher": "Grenade launcher"}
-SWITCH = ("QPushButton {font-weight: bold; padding: 7px 0; background: #232421; color: #b5b3a4; border: 1px solid #45463f}"
-          " QPushButton:hover {border-color: #f2b91e} QPushButton:checked {background: #2b2716; color: #ffcf45; border-color: #f2b91e}")
 
 
 def slot_name(text):
@@ -57,7 +52,7 @@ class GunsPage(QWidget):
         tabs.setSpacing(0)
         for n, text in enumerate(("Best builds", "Quest guns")):
             b = QPushButton(text, checkable=True)
-            b.setStyleSheet(SWITCH)
+            look(b, "part")
             b.setCursor(Qt.PointingHandCursor)
             self.tabs.addButton(b, n)
             tabs.addWidget(b)
@@ -110,7 +105,9 @@ class GunsPage(QWidget):
         self.budget = QSpinBox(maximum=10_000_000, singleStep=25_000, groupSeparatorShown=True, suffix=" ₽",
                                value=cfg["guns_budget"], specialValueText="no limit")
         self.options = QFrame()
+        self.budget.setFixedWidth(118)
         bar = QHBoxLayout(self.options)
+        bar.setSpacing(4)
         bar.setContentsMargins(0, 0, 0, 0)
         for text, w in (("", self.aim), ("", self.silenced), ("", self.sighted), ("", self.sight), ("  Magazine at least", self.rounds),
                         ("  Spend at most", self.budget)):
@@ -217,7 +214,7 @@ class GunsPage(QWidget):
                 group = self.groups[name] = QButtonGroup(self)
                 for k in sorted(self.arsenal.tops[name]):
                     b = QPushButton(str(k), checkable=True)
-                    b.setStyleSheet(LEVEL)
+                    look(b, "level")
                     b.setCursor(Qt.PointingHandCursor)
                     b.setToolTip(f"{name} loyalty {k}: from level {self.arsenal.tops[name][k]}")
                     group.addButton(b, k)
@@ -229,7 +226,7 @@ class GunsPage(QWidget):
                 self.groups[name].button(k).setChecked(True)
         mine = self.cfg["trader_levels"].get(self.mode)
         q = self.quests
-        self.note.setText("<br>".join(f"<span style='color:#e8b846'>{t}</span>" for t in (
+        self.note.setText("<br>".join(f"<span style='color:#f5c542'>{t}</span>" for t in (
             "" if mine else "These are the highest that your own level allows. Click the right ones once.",
             "" if self.past() else "Sync your quests to count parts that quests unlock."
             if q.book and q.mode == self.mode else "") if t))
@@ -313,7 +310,7 @@ class GunsPage(QWidget):
                         continue
                     item = QTreeWidgetItem(self.list, [f"{x.name}: {self.arsenal.short(g.raw['item'])}", STATES[state]])
                     item.setToolTip(0, self.arsenal.guns[g.raw["item"]].name)
-                    item.setForeground(1, GREEN if state == "mine" else GRAY)
+                    item.setForeground(1, GREEN if state == "mine" else DIM)
                     item.setData(0, Qt.UserRole, ("quest", g.id))
                     item.setData(0, Qt.UserRole + 1, (g.raw, x.name))
                     picked = item if self.goal == ("quest", g.id) else picked
@@ -333,8 +330,8 @@ class GunsPage(QWidget):
                     sold = any(self.arsenal.cheapest(i, shop) for i in (g.id, *g.presets))
                     item = QTreeWidgetItem(top, [g.name, g.caliber])
                     item.setToolTip(0, g.name + ("" if sold else "\nNobody sells you this gun yet"))
-                    item.setForeground(0, QColor(214, 211, 196) if sold else GRAY)
-                    item.setForeground(1, GRAY)
+                    item.setForeground(0, TEXT if sold else DIM)
+                    item.setForeground(1, DIM)
                     item.setData(0, Qt.UserRole, ("gun", g.id))
                     picked = item if self.goal == ("gun", g.id) else picked
         if picked:
@@ -427,12 +424,12 @@ class GunsPage(QWidget):
                 a.name(p.part), slot_name(p.slot), f"{part.ergo:+g}" if part.ergo else "",
                 f"{part.recoil * 100:+.3g}%" if part.recoil else ""])
             row.setToolTip(0, a.name(p.part))
-            row.setForeground(1, GRAY)
-            row.setForeground(2, GREEN if part.ergo > 0 else AMBER)
-            row.setForeground(3, GREEN if part.recoil < 0 else AMBER)
+            row.setForeground(1, DIM)
+            row.setForeground(2, GREEN if part.ergo > 0 else GOLD)
+            row.setForeground(3, GREEN if part.recoil < 0 else GOLD)
             if p.own:
                 row.setText(5, "Comes with the gun")
-                row.setForeground(5, GRAY)
+                row.setForeground(5, DIM)
             else:
                 row.setText(4, f"{p.offer.price:,}" if p.offer else "")
                 self.where(row, p.offer, p.part, p.locked)
@@ -473,18 +470,16 @@ class GunsPage(QWidget):
         if locked:
             row.setForeground(5, RED)
         elif offer and offer.seller != "Flea":
-            color = trader_color(offer.seller)
-            row.setBackground(5, QColor(*color))
-            row.setForeground(5, QColor(*text_on(color)))
+            paint_cell(row, trader_color(offer.seller), 5)
 
     def quest_name(self, i):
         book = self.quests.book
         return next((q.name for q in book.quests if q.id == i), "?") if book else "?"
 
     def show_info(self, b, plain, shop):
-        good = lambda text: f"<b style='color:#6ed278'>{text}</b>"
+        good = lambda text: f"<b style='color:#70d67a'>{text}</b>"
         lines = [f"<span style='font-size: 17px'><b>{html.escape(b.gun.name)}</b></span>"]
-        stat = lambda name, now, was, unit="": f"{name} <b>{now:g}{unit}</b> <span style='color:#92907f'>(standard {was:g})</span>"
+        stat = lambda name, now, was, unit="": f"{name} <b>{now:g}{unit}</b> <span style='color:#a8b2bb'>(standard {was:g})</span>"
         lines.append(" &nbsp;·&nbsp; ".join((
             stat("Ergonomics", b.ergo, plain.ergo), stat("Vertical recoil", b.vertical, plain.vertical),
             stat("Horizontal recoil", b.horizontal, plain.horizontal), stat("Weight", round(b.weight, 2), round(plain.weight, 2), " kg"),
@@ -497,9 +492,9 @@ class GunsPage(QWidget):
         lines.append(f"Costs <b>{sum(sums.values()):,} ₽</b>" + (": " + ", ".join(
             f"{n} {v:,}" for n, v in sorted(sums.items(), key=lambda s: -s[1])) if len(sums) > 1 else "")
             + (", without the gun itself" if not b.base else ""))
-        lines += [f"<span style='color:#e8b846'>{t}</span>" for t in b.notes]
+        lines += [f"<span style='color:#f5c542'>{t}</span>" for t in b.notes]
         if self.goal[0] == "gun" and not self.sighted.isChecked():
-            lines.append("<span style='color:#92907f'>Without a sight. Tick “Sight” to look through the ones that fit and pick one. It usually costs a few points of ergonomics.</span>")
+            lines.append("<span style='color:#a8b2bb'>Without a sight. Tick “Sight” to look through the ones that fit and pick one. It usually costs a few points of ergonomics.</span>")
         if self.goal[0] == "quest":
             raw = self.list.currentItem().data(0, Qt.UserRole + 1)[0] if self.list.currentItem() else {}
             asks = []
@@ -509,17 +504,17 @@ class GunsPage(QWidget):
                     text = f"{guns.LIMITS[what]} {sign} {v['value']:g}"
                     ok = what == "durability" or self.arsenal.gap(b, what, (v["compareMethod"], v["value"])) <= 0
                     now = "a new gun has 100" if what == "durability" else f"has {self.arsenal.measured(b, what):g}"
-                    asks.append((good("✓") if ok else "<b style='color:#ff7869'>✗</b>") + f" {text} <span style='color:#92907f'>({now})</span>")
+                    asks.append((good("✓") if ok else "<b style='color:#e45c5c'>✗</b>") + f" {text} <span style='color:#a8b2bb'>({now})</span>")
             lines.append("The quest asks: " + " &nbsp; ".join(asks))
             if raw.get("containsAll"):
                 lines.append("With these parts: " + ", ".join(html.escape(self.arsenal.name(i)) for i in raw["containsAll"]))
             if b.unmet:
-                lines.append("<span style='color:#ff7869'>No build found that meets everything: this is the nearest one.</span>")
+                lines.append("<span style='color:#e45c5c'>No build found that meets everything: this is the nearest one.</span>")
         if not b.base:
-            lines.append("<span style='color:#e8b846'>You cannot buy this gun yet. This build starts from its standard version.</span>")
+            lines.append("<span style='color:#f5c542'>You cannot buy this gun yet. This build starts from its standard version.</span>")
         if b.locked:
             n = len(b.locked)
-            lines.append(f"<span style='color:#ff7869'>{n} part{'s' * (n != 1)} you cannot buy yet, marked red. The quest cannot do "
+            lines.append(f"<span style='color:#e45c5c'>{n} part{'s' * (n != 1)} you cannot buy yet, marked red. The quest cannot do "
                          "without. A red price is not in the total.</span>")
         self.info.setText("<br>".join(lines))
 

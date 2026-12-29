@@ -6,18 +6,16 @@ import time
 from dataclasses import dataclass
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox, QHBoxLayout, QLabel, QLineEdit,
                                QSpinBox, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from ..core.prices import age
-from ..core.scan import text_on, trader_color
-from .theme import icon
+from ..core.scan import trader_color
+from .theme import DIM, GOLD, GREEN, icon, paint_cell
 
 HOURS = {"3 hours": 3, "6 hours": 6, "24 hours": 24, "any time": 0}
 HEADERS = ["Item", "Seen", "Cheapest", "Sell to", "Trader pays", "Profit each", "Average 24 h", "Offers", "Checked", "Note"]
 WIDTHS = (330, 125, 90, 90, 95, 95, 100, 60, 125)
-GREEN, AMBER, GRAY = QColor(110, 210, 120), QColor(224, 138, 0), QColor(150, 150, 150)
 
 
 @dataclass
@@ -95,6 +93,7 @@ class FlipsPage(QWidget):
         bar.addWidget(self.search)
         self.info = QLabel(wordWrap=True)
         self.table = QTableWidget(0, len(HEADERS))
+        self.table.setWordWrap(False)
         self.table.setHorizontalHeaderLabels(HEADERS)
         for n, width in enumerate(WIDTHS):
             self.table.setColumnWidth(n, width)
@@ -160,18 +159,16 @@ class FlipsPage(QWidget):
                 if col in (2, 4, 5, 6, 7):
                     c.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
                 if col == 1:
-                    c.setForeground(GREEN if d.now else GRAY)
+                    c.setForeground(GREEN if d.now else DIM)
                     c.setToolTip("Even the average offer is below the trader price: there should be several" if d.many and d.now
                                  else "The cheapest offer is below the trader price. There may be only one" if d.now
                                  else f"The cheapest at the last check was {i.low:,} ₽")
                 elif col == 3:
-                    color = trader_color(i.trader)
-                    c.setBackground(QColor(*color))
-                    c.setForeground(QColor(*text_on(color)))
+                    paint_cell(c, trader_color(i.trader))
                 elif col == 5:
-                    c.setForeground(GREEN if d.now else GRAY)
+                    c.setForeground(GREEN if d.now else DIM)
                 elif col == 9:
-                    c.setForeground(AMBER)
+                    c.setForeground(GOLD)
                     c.setToolTip(d.note)
                 t.setItem(n, col, c)
         t.horizontalHeader().setSortIndicator(-1, Qt.AscendingOrder)    # as sorted above until a heading is clicked

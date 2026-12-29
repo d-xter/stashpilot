@@ -4,7 +4,7 @@ import math
 import threading
 
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtGui import QBrush, QColor, QDesktopServices
+from PySide6.QtGui import QBrush, QDesktopServices
 from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QCompleter, QFormLayout, QFrame, QHBoxLayout,
                                QHeaderView, QLabel, QMenu, QMessageBox, QPushButton, QScrollArea, QSpinBox, QSplitter,
                                QStackedWidget, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget, QWidgetAction)
@@ -13,15 +13,8 @@ from ..core.guide import FOCUS, PACES, Guide, Options, count_of, hours_of
 from .map_view import MapView
 from ..core.planner import Plan
 from .quest_panels import PlanPanel
-from .theme import deck, icon, picture
+from .theme import DIM, GOLD, GREEN, SOFT, deck, icon, look, picture
 
-GOLD, GREEN, GRAY, SOFT = QColor(232, 184, 70), QColor(110, 210, 120), QColor(125, 125, 125), QColor(175, 175, 170)
-BUTTON = ("QPushButton {font-weight: bold; padding: 5px 14px; background: #333; color: #ccc; border: 1px solid #555;"
-          " border-radius: 5px} QPushButton:hover {background: #444} QPushButton:disabled {color: #666}"
-          "QPushButton:checked {background: #2b2716; color: #ffcf45; border-color: #f2b91e}")
-TAB = ("QPushButton {font-weight: bold; padding: 6px 14px; background: #1c1d1b; color: #ddd; border: 0;"
-       " border-bottom: 3px solid #1c1d1b} QPushButton:hover {background: #2a2b28}"
-       "QPushButton:checked {color: #ffcf45; border-bottom-color: #f2b91e}")
 BEST = "Best map"
 GROUPS = {"done": ("Finish without a raid", "Everything left can be bought or handed in right away"),
           "key": ("Keys", "Tick the ones you own"),
@@ -29,7 +22,7 @@ GROUPS = {"done": ("Finish without a raid", "Everything left can be bought or ha
           "find": ("Find in raid", "Only items you found in a raid yourself count"),
           "later": ("Do not sell: needed soon", "Found in raid items for quests that come right after yours")}
 e = html.escape
-small = "<span style='color:#999'>{}</span>".format
+small = "<span style='color:#a8b2bb'>{}</span>".format
 
 
 def clock(hours):
@@ -58,7 +51,7 @@ class RaidCard(QFrame):
     clicked = Signal(int)
 
     def __init__(self, n, raid):
-        super().__init__(objectName="raid")
+        super().__init__()
         self.n, self.raid = n, raid
         self.setCursor(Qt.PointingHandCursor)
         self.text = QLabel(wordWrap=True, textFormat=Qt.RichText)
@@ -73,20 +66,19 @@ class RaidCard(QFrame):
         r, lines = self.raid, []
         done = r.finishes + r.hand_in
         if done:
-            lines.append(f"<span style='color:#6ed278'><b>Finishes {len(done)}:</b></span> {names(done, 5)}")
+            lines.append(f"<span style='color:#70d67a'><b>Finishes {len(done)}:</b></span> {names(done, 5)}")
         if r.moves:
-            lines.append(f"<span style='color:#e8b846'><b>Progress on {len(r.moves)}:</b></span> "
+            lines.append(f"<span style='color:#f5c542'><b>Progress on {len(r.moves)}:</b></span> "
                          + names([q for q, _ in r.moves], 3))
         if r.opens:
-            lines.append(f"<span style='color:#8fb4d8'><b>Opens {len(r.opens)}:</b></span> "
+            lines.append(f"<span style='color:#5eb3ff'><b>Opens {len(r.opens)}:</b></span> "
                          + names([q for q, _ in r.opens], 3))
         night = f" &nbsp;{clock(r.hours)}" if r.hours else ""
         self.text.setText(f"<span style='font-size:16px'><b>{self.n + 1}. &nbsp;{e(r.place)}</b></span>"
                           f"{small(f' &nbsp;about {minutes:.0f} min{night}')}<br>" + "<br>".join(lines))
 
     def select(self, on):
-        self.setStyleSheet("#raid {background: %s; border: %s; border-radius: 8px} QLabel {color: #ddd}" % (
-            ("#3a3426", "2px solid #f2b91e") if on else ("#2a2a2a", "1px solid #4a4a4a")))
+        look(self, "chosen" if on else "card")
 
     def mouseReleaseEvent(self, event):
         if event.button() == Qt.LeftButton and self.rect().contains(event.position().toPoint()):
@@ -138,9 +130,10 @@ class GuidePage(QWidget):
         self.first.addItem(BEST)
         self.first.setToolTip("Which map to play first. The raids after it follow from that")
         self.more = deck(QPushButton("Settings"), "settings")
-        self.more.setStyleSheet(BUTTON)
+        look(self.more, "menu")
         self.more.setMenu(self.settings_menu())
         bar = QHBoxLayout()
+        bar.setSpacing(4)
         for name, text, w in (("filter", "What matters:", self.focus), ("", "", self.goal),
                               ("layers", "Raids to plan:", self.raids), ("start", "Start on:", self.first),
                               ("", "", self.more)):
@@ -149,16 +142,15 @@ class GuidePage(QWidget):
                 bar.addWidget(QLabel(text))
             bar.addWidget(w)
         self.sync = deck(QPushButton("Sync quests"), "sync")
-        self.sync.setStyleSheet(BUTTON)
         self.sync.setToolTip(quests.sync.toolTip())
         self.sync.clicked.connect(quests.sync.click)
         bar.addWidget(self.sync)
         bar.addStretch()
         self.tabs, self.tab_bar = QButtonGroup(self), QHBoxLayout()
-        self.tab_bar.setSpacing(0)
-        for n, (name, text) in enumerate((("raids", "Raids"), ("priorities", "Priorities"), ("keys", "Items and keys"))):
+        self.tab_bar.setSpacing(3)
+        for n, (name, text) in enumerate((("raids", "Raids"), ("wishlist", "Priorities"), ("keys", "Items and keys"))):
             b = deck(QPushButton(text, checkable=True, checked=n == 0), name)
-            b.setStyleSheet(TAB)
+            look(b, "tab")
             self.tabs.addButton(b, n)
             self.tab_bar.addWidget(b)
         bar.addLayout(self.tab_bar)
@@ -234,8 +226,7 @@ class GuidePage(QWidget):
         self.open_map = QPushButton("Open this raid in Maps")
         self.open_map.setToolTip("Opens the map with only the quests of this raid switched on.\n"
                                  "There you can choose your spawn and exit, and enter the raid.")
-        self.open_map.setStyleSheet("QPushButton {font-weight: bold; padding: 8px; background: #f2b91e; color: black;"
-                                    " border-radius: 5px} QPushButton:disabled {background: #444; color: #888}")
+        look(self.open_map, "main")
         self.open_map.clicked.connect(self.send)
         right = QWidget()
         box = QVBoxLayout(right)
@@ -269,7 +260,6 @@ class GuidePage(QWidget):
         row = QHBoxLayout()
         for b, fn in ((self.do_first, lambda: self.pin(1)), (self.not_now, lambda: self.pin(-1)),
                       (self.over, self.complete), (self.wiki, self.open_wiki)):
-            b.setStyleSheet(BUTTON)
             b.clicked.connect(lambda _=False, fn=fn: fn())
             row.addWidget(b)
         row.addWidget(QLabel("  Open a quest with the arrow to tick off steps and to fill in your kills so far."))
@@ -379,7 +369,7 @@ class GuidePage(QWidget):
         if not active:
             self.made_of = None
             self.show_nothing("Press “Sync quests” to get them from the game's logs, or tick them yourself. The guide then plans your raids. "
-                              "<a style='color:#e8b846' href='quests'>Open the quest list</a>")
+                              "<a style='color:#5eb3ff' href='quests'>Open the quest list</a>")
             return
         c, first = self.cfg, self.first.currentText()
         o = Options(c["guide_focus"], c["guide_goal"].get(book.mode, ""), c["guide_raids"], c["guide_most"], c["guide_pace"],
@@ -450,11 +440,11 @@ class GuidePage(QWidget):
         else:
             text += "No raid to plan</b></span><br>None of your quests has something to do on the maps you want to play."
         if r.path_note:
-            text += f"<br><span style='color:#e8b846'>{e(r.path_note)}</span>"
+            text += f"<br><span style='color:#f5c542'>{e(r.path_note)}</span>"
         elif r.path:
             active = set(self.quests.saved("quests_active"))
             text += "<br>Way to your goal: " + " → ".join(
-                f"<b style='color:#e8b846'>{e(q.name)}</b>" if q.id in active else e(q.name) for q in r.path[:12]) \
+                f"<b style='color:#f5c542'>{e(q.name)}</b>" if q.id in active else e(q.name) for q in r.path[:12]) \
                 + (f" → … ({len(r.path)} quests)" if len(r.path) > 12 else "")
         if not self.market:
             text += "<br>" + small("No prices yet, so expensive keys are not left out.")
@@ -481,9 +471,9 @@ class GuidePage(QWidget):
         rest = [(p, s) for p, s in self.route.others if p != first][:5]
         if rest:
             extra.append("<b>Rather start somewhere else?</b><br>" + "<br>".join(
-                f"<a style='color:#8fb4d8' href='map:{e(p)}'>{e(p)}</a> {small(f'{100 * s:.0f}% as good')}" for p, s in rest))
+                f"<a style='color:#5eb3ff' href='map:{e(p)}'>{e(p)}</a> {small(f'{100 * s:.0f}% as good')}" for p, s in rest))
         if self.first.currentText() != BEST:
-            extra.append("<a style='color:#8fb4d8' href='map:'>Let the guide choose the first map</a>")
+            extra.append("<a style='color:#5eb3ff' href='map:'>Let the guide choose the first map</a>")
         if self.route.left_out:
             extra.append("<b>Not in any raid</b><br>" + "<br>".join(
                 f"{e(q.name)}: {small(e(why))}" for q, why in self.route.left_out))
@@ -566,7 +556,7 @@ class GuidePage(QWidget):
         self.draw_map(plan)
         line = "<p style='margin:3px 0'>{}</p>".format
         stops = lambda ns: f"stop{'s' * (len(ns) != 1)} " + ", ".join(
-            f"<a style='color:#e8b846;text-decoration:none' href='#{n}'>{n}</a>" for n in ns[:6]) + "…" * (len(ns) > 6)
+            f"<a style='color:#5eb3ff;text-decoration:none' href='#{n}'>{n}</a>" for n in ns[:6]) + "…" * (len(ns) > 6)
         out = [f"<h2 style='margin-bottom:2px'>Raid {self.chosen + 1}: {e(raid.place)}</h2>",
                line(small(f"About {minutes:.0f} of {book.places[raid.place].minutes} minutes"))]
         if self.chosen:
@@ -576,17 +566,17 @@ class GuidePage(QWidget):
             out.append(line(f"<b>To get in:</b> {e(book.any_of(key))}"))
         if raid.hours:
             who = [q for q in raid.quests if any(hours_of(g) for g in q.goals)]
-            out.append(line(f"<b style='color:#8fb4d8'>Go in between {clock(raid.hours)}</b> in-game time, for {names(who)}"))
+            out.append(line(f"<b style='color:#5eb3ff'>Go in between {clock(raid.hours)}</b> in-game time, for {names(who)}"))
         for q in raid.chains:
-            out.append(line(f"<b style='color:#8fb4d8'>Take the transit:</b> {e(q.name)} goes on to "
+            out.append(line(f"<b style='color:#5eb3ff'>Take the transit:</b> {e(q.name)} goes on to "
                             f"{e(', '.join(m for m in q.maps if m != raid.place))} in the same raid"))
 
         out.append("<h3>Why this raid</h3>")
         for title, quests in (("Finishes", raid.finishes), ("Finishes, once you hand in the items", raid.hand_in)):
             if quests:
-                out.append(line(f"<b style='color:#6ed278'>{title}:</b> {names(quests)}"))
+                out.append(line(f"<b style='color:#70d67a'>{title}:</b> {names(quests)}"))
         for q, left in raid.moves:
-            out.append(line(f"<b style='color:#e8b846'>Progress:</b> {e(q.name)} {small(e(left))}"))
+            out.append(line(f"<b style='color:#f5c542'>Progress:</b> {e(q.name)} {small(e(left))}"))
         path = {q.id for q in self.route.path}
         key_quests = sorted((q for q in raid.quests if len(self.guide.later[q.id]) >= 5), key=lambda q: -len(self.guide.later[q.id]))
         if key_quests:
@@ -603,14 +593,14 @@ class GuidePage(QWidget):
                 out.append(line(f"• {e(g.text)}<br>{small(f'{e(q.name)}: {chance}')}"))
             for ids, quests in raid.guns:
                 if len(quests) > 1:
-                    out.append(line(f"<b style='color:#6ed278'>One weapon for {len(quests)} quests:</b> "
+                    out.append(line(f"<b style='color:#70d67a'>One weapon for {len(quests)} quests:</b> "
                                     f"{e(book.any_of(sorted(ids)))} {small(names(quests))}"))
             if len(raid.guns) > 1:
                 out.append(line(small("Bring two weapons, and share your kills between them.")))
         if loot or bosses:
             out.append("<h3>Look out for</h3>")
             for name, chance, near in bosses:
-                out.append(line(f"<b style='color:#e0705a'>{e(name)}</b> {small(f'{100 * chance:.0f}% to be on the map, can be near')} {stops(near)}"))
+                out.append(line(f"<b style='color:#e45c5c'>{e(name)}</b> {small(f'{100 * chance:.0f}% to be on the map, can be near')} {stops(near)}"))
             for name, near in loot:
                 out.append(line(f"<b>{e(name)}</b> {small('may lie near')} {stops(near)}"))
 
@@ -667,7 +657,7 @@ class GuidePage(QWidget):
             item.setToolTip(0, f"{q.trader}\n" + "\n".join("• " + g.text for g in q.goals))
             for col in (4, 5):
                 item.setToolTip(col, item.text(col))
-            item.setForeground(0, GRAY if pin < 0 else GOLD if pin > 0 or r.worth[i] >= 60 else QBrush())
+            item.setForeground(0, DIM if pin < 0 else GOLD if pin > 0 or r.worth[i] >= 60 else QBrush())
             item.setForeground(3, GREEN)
             if i in self.opened:
                 self.expanded(item)
@@ -811,7 +801,7 @@ class GuidePage(QWidget):
             font.setBold(True)
             group.setFont(0, font)
             group.setForeground(0, GOLD)
-            group.setForeground(3, GRAY)
+            group.setForeground(3, DIM)
             if kind == "done":
                 for q, left, cost in rows[kind]:
                     item = QTreeWidgetItem(group, [q.name, "", f"{cost:,} ₽" if cost else "free",

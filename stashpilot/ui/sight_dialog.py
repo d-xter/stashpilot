@@ -8,10 +8,7 @@ from PySide6.QtWidgets import (QButtonGroup, QDialog, QHBoxLayout, QHeaderView, 
                                QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from ..core import eftcompare, guns
-from .flips_page import GRAY
-from .group_page import MAIN
-from .notice import PICK
-from .theme import icon
+from .theme import DIM, FIELD, SOFT, TEXT, icon, look
 
 
 class View(QWidget):
@@ -53,7 +50,7 @@ class View(QWidget):
 
     def paintEvent(self, _):
         p = QPainter(self)
-        p.fillRect(self.rect(), QColor(17, 18, 17))
+        p.fillRect(self.rect(), FIELD)
         if self.image:
             p.setRenderHint(QPainter.SmoothPixmapTransform)
             size = self.image.size().scaled(self.size(), Qt.KeepAspectRatio)
@@ -64,12 +61,12 @@ class View(QWidget):
             box.moveBottomLeft(at.bottomLeft() + QPoint(10, -10))
             p.setRenderHint(QPainter.Antialiasing)
             p.setPen(Qt.NoPen)
-            p.setBrush(QColor(17, 18, 17, 205))
+            p.setBrush(QColor(11, 13, 15, 215))
             p.drawRoundedRect(box, 6, 6)
-            p.setPen(QColor(236, 234, 220))
+            p.setPen(TEXT)
             p.drawText(box.adjusted(10, 7, 0, 0), Qt.AlignLeft, hint)
         else:
-            p.setPen(QColor(146, 144, 127))
+            p.setPen(SOFT)
             p.drawText(self.rect().adjusted(30, 0, -30, 0), Qt.AlignCenter | Qt.TextWordWrap, self.text)
 
 
@@ -95,11 +92,11 @@ class SightDialog(QDialog):
         self.view = View()
         self.places, self.whats = QButtonGroup(self), QButtonGroup(self)
         self.row = QHBoxLayout()
-        self.credit = QLabel(f"Pictures: <a style='color:#8fb4d8' href='{eftcompare.SITE}'>eftcompare.com</a>, made by "
-                             f"<a style='color:#8fb4d8' href='{eftcompare.MAKER}'>/user/Drumsmasher17/</a> on Reddit. "
+        self.credit = QLabel(f"Pictures: <a style='color:#5eb3ff' href='{eftcompare.SITE}'>eftcompare.com</a>, made by "
+                             f"<a style='color:#5eb3ff' href='{eftcompare.MAKER}'>/user/Drumsmasher17/</a> on Reddit. "
                              "They are loaded from there when you look at a sight.", openExternalLinks=True, wordWrap=True)
         self.use = QPushButton("Put it on the gun")
-        self.use.setStyleSheet(MAIN)
+        look(self.use, "main")
         close = QPushButton("Cancel")
         self.use.setDefault(True)
         self.use.clicked.connect(self.accept)
@@ -152,7 +149,7 @@ class SightDialog(QDialog):
                 row.setTextAlignment(2, Qt.AlignRight | Qt.AlignVCenter)
                 if not offer:
                     for n in range(3):
-                        row.setForeground(n, GRAY)
+                        row.setForeground(n, DIM)
                 if i == picked or current is None and offer:
                     current = row
         if current:
@@ -181,7 +178,7 @@ class SightDialog(QDialog):
             self.view.show_image(None)
             return
         where = row.data(1, Qt.UserRole)
-        self.name.setText(f"<span style='font-size: 17px'><b>{row.text(0)}</b></span><br><span style='color:#92907f'>"
+        self.name.setText(f"<span style='font-size: 17px'><b>{row.text(0)}</b></span><br><span style='color:#a8b2bb'>"
                           + (f"{where}, {row.text(2)} ₽" if where else "You cannot buy it yet with your traders and settings") + "</span>")
         self.choose()
 
@@ -247,7 +244,7 @@ class SightDialog(QDialog):
                 if not text:
                     continue
                 b = QPushButton(text, checkable=True, autoDefault=False)
-                b.setStyleSheet(PICK)
+                look(b, "choice")
                 b.setChecked(text == on)
                 group.addButton(b)
                 self.row.addWidget(b)

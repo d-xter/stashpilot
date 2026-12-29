@@ -6,13 +6,9 @@ from PySide6.QtCore import QPoint, QRect, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPen, QRegion
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
-from .theme import GOLD, font
+from .theme import BLUE, font, look
 
 ROOM, AWAY = 6, 16              # around what is lit up | between that and the card
-PLAIN = ("QPushButton {font-weight: bold; padding: 7px 16px; background: #333; color: #ccc; border: 1px solid #555;"
-         " border-radius: 5px} QPushButton:hover {background: #444}")
-MAIN = ("QPushButton {font-weight: bold; padding: 8px 20px; background: #f2b91e; color: black; border: 0;"
-        " border-radius: 5px} QPushButton:hover {background: #ffcf45}")
 
 
 @dataclass
@@ -33,18 +29,15 @@ class Tour(QWidget):
         super().__init__(window)
         self.steps, self.at, self.hole = steps, 0, QRect()
         self.setFocusPolicy(Qt.StrongFocus)
-        self.card = QFrame(self, objectName="tour")
+        self.card = look(QFrame(self), "float")
         self.card.setCursor(Qt.ArrowCursor)
-        self.card.setStyleSheet("#tour {background: #1a1b19; border: 1px solid #f2b91e} QLabel {color: #d6d3c4}")
         self.card.setFixedWidth(430)
         self.title, self.text, self.count = QLabel(wordWrap=True), QLabel(wordWrap=True), QLabel()
         self.title.setFont(font(22, QFont.DemiBold, 0.8))
         self.text.setStyleSheet("font-size: 14px")
-        self.count.setStyleSheet("color: #92907f")
+        look(self.count, "soft")
         self.skip, self.back, self.next = QPushButton("Skip"), QPushButton("Back"), QPushButton()
-        for b, style, does in ((self.skip, PLAIN, self.stop), (self.back, PLAIN, lambda: self.show_step(self.at - 1)),
-                               (self.next, MAIN, self.go_on)):
-            b.setStyleSheet(style)
+        for b, does in ((self.skip, self.stop), (self.back, lambda: self.show_step(self.at - 1)), (look(self.next, "main"), self.go_on)):
             b.setFocusPolicy(Qt.NoFocus)        # the keys below do the same
             b.clicked.connect(does)
         self.skip.setToolTip("Esc")
@@ -136,10 +129,10 @@ class Tour(QWidget):
     def paintEvent(self, _):
         p = QPainter(self)
         p.setClipRegion(QRegion(self.rect()) - QRegion(self.hole or QRect()))
-        p.fillRect(self.rect(), QColor(0, 0, 0, 175))
+        p.fillRect(self.rect(), QColor(5, 7, 9, 185))
         if self.hole:
             p.setClipping(False)
-            p.setPen(QPen(GOLD, 2))
+            p.setPen(QPen(BLUE, 2))
             p.drawRect(self.hole.adjusted(-1, -1, 1, 1))
 
     # ---- nothing gets through to the page below

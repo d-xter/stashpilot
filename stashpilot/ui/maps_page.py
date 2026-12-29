@@ -27,7 +27,7 @@ from .loot_panel import DETOURS, LOOT, QUESTS, LootPanel, OnTheWay, wanted
 from .quest_panels import PlanPanel, QuestPanel
 from .quest_sync import SyncButton
 from .raid_panels import LeaveDialog, RaidList, StepCard
-from .theme import GOLD, deck, font
+from .theme import BACK, BLUE, DIM, EDGE, GOLD, PANEL, SOFT, SURFACE, TEXT, deck, emblem, font, look, tool
 
 # name on tarkov.dev -> (picture on the wiki, other versions of the same map)
 MAPS = {
@@ -126,7 +126,7 @@ def drawings(got, names):
         except Exception:           # no drawing of this map, or offline: the card stays grey
             continue
         image = QImage(drawn.size(), QImage.Format_RGB32)
-        image.fill(QColor(20, 22, 24))
+        image.fill(BACK)
         p = QPainter(image)
         p.drawImage(0, 0, drawn)
         p.end()
@@ -190,24 +190,27 @@ class MapCard(QWidget):
             p.drawPixmap(box, self.picture(), QRectF(self.picture().rect()))
         else:
             back = QLinearGradient(box.topLeft(), box.bottomRight())
-            back.setColorAt(0, QColor(58, 58, 54))
-            back.setColorAt(1, QColor(30, 30, 28))
+            back.setColorAt(0, SURFACE)
+            back.setColorAt(1, PANEL)
             p.fillRect(box, back)
+            sign = emblem(self.name, int(box.width() * 0.6), int(box.height() * 0.5), self.devicePixelRatioF())
+            if not sign.isNull():                   # no picture of the wiki yet: the drawing of the icon set
+                p.drawPixmap(QPointF((box.width() - sign.deviceIndependentSize().width()) / 2, box.height() * 0.08), sign)
         shade = QLinearGradient(0, box.height() * 0.3, 0, box.height())     # makes the text readable
         shade.setColorAt(0, QColor(0, 0, 0, 0))
-        shade.setColorAt(0.55, QColor(8, 8, 8, 150))
-        shade.setColorAt(1, QColor(8, 8, 8, 235))
+        shade.setColorAt(0.55, QColor(11, 13, 15, 150))
+        shade.setColorAt(1, QColor(11, 13, 15, 240))
         p.fillRect(box, shade)
         if hover:
-            p.fillRect(box, QColor(255, 255, 255, 14))
+            p.fillRect(box, QColor(94, 179, 255, 26))
 
         h, left = box.height(), 16
         width = box.width() - 2 * left
         small = font(min(15, max(12, h * 0.065)))
         line = QFontMetricsF(small).height() + 2
         y = h - 14
-        for text, color in ((self.bosses or self.raid and "No boss", GOLD.lighter(125) if self.bosses
-                             else QColor(150, 150, 145)), (self.raid, QColor(225, 225, 220))):
+        for text, color in ((self.bosses or self.raid and "No boss", GOLD if self.bosses else DIM),
+                            (self.raid, SOFT)):
             if text:
                 p.setFont(small)
                 p.setPen(color)
@@ -220,26 +223,33 @@ class MapCard(QWidget):
         if wide > width:
             title = font(size * width / wide, QFont.Bold, 1.2)
         p.setFont(title)
-        p.setPen(Qt.white)
+        p.setPen(TEXT)
         base = y - 4 - QFontMetricsF(title).descent()
         p.drawText(QPointF(left, base), self.name.upper())
         top = base - QFontMetricsF(title).capHeight() - 11
-        p.fillRect(QRectF(left, top, 64 if hover else 34, 3), GOLD)
+        p.fillRect(QRectF(left, top, 64 if hover else 34, 3), BLUE)
 
+        sign = emblem(self.name, 58, 34, self.devicePixelRatioF())      # the drawing of the icon set, on its own little plate
+        if self.image and not sign.isNull():
+            plate, size_ = QRectF(10, 10, 70, 44), sign.deviceIndependentSize()
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(11, 13, 15, 205))
+            p.drawRoundedRect(plate, 6, 6)
+            p.drawPixmap(QPointF(plate.center().x() - size_.width() / 2, plate.center().y() - size_.height() / 2), sign)
         if self.tag or self.total:
             n = self.mine or self.total
             text, gold = self.tag or (f"{n}{' active' * bool(self.mine)} quest{'s' * (n != 1)}", self.mine)
             wide = QFontMetricsF(small).horizontalAdvance(text) + 18
             badge = QRectF(box.width() - wide - 10, 10, wide, line + 6)
             p.setPen(Qt.NoPen)
-            p.setBrush(GOLD if gold else QColor(15, 15, 15, 200))
+            p.setBrush(GOLD if gold else QColor(11, 13, 15, 215))
             p.drawRoundedRect(badge, 6, 6)
             p.setFont(small)
-            p.setPen(Qt.black if gold else QColor(235, 235, 230))
+            p.setPen(BACK if gold else TEXT)
             p.drawText(badge, Qt.AlignCenter, text)
 
         p.setClipping(False)
-        p.setPen(QPen(GOLD, 2) if hover else QPen(QColor(255, 255, 255, 38), 1))
+        p.setPen(QPen(BLUE, 2) if hover else QPen(EDGE, 1))
         p.setBrush(Qt.NoBrush)
         p.drawPath(shape)
 
@@ -352,14 +362,12 @@ class MapsPage(QWidget):
         self.loot, self.way = LootPanel(cfg, save), OnTheWay(cfg, save)
         self.mine.layout().addWidget(self.way)
         self.text = PlanPanel()
-        style = ("QPushButton {font-weight: bold; padding: 5px 16px; background: #333; color: #ccc;"
-                 " border: 1px solid #555; border-radius: 5px} QPushButton:checked {background: #2b2716; color: #ffcf45; border-color: #f2b91e}")
-        self.back = deck(QPushButton("All maps"), "all_maps")
-        self.toggle = deck(QPushButton("Quest list", checkable=True, checked=cfg["quests_open"]), "wishlist")
+        self.back = deck(QPushButton("All maps"), "back")
+        self.toggle = deck(QPushButton("Quest list", checkable=True, checked=cfg["quests_open"]), "quests")
         self.adding = deck(QPushButton("Add quests", checkable=True), "add")
         self.adding.setToolTip("Show all quests of this map, to tick the ones you have")
         self.raid = deck(QPushButton(), "raid")
-        self.shot = deck(QPushButton("Raid screenshot"), "paste")
+        self.shot = deck(QPushButton("Raid screenshot"), "camera")
         self.shot.setToolTip("In the game: press O twice so your extracts show, then Print Screen.\n"
                              "Then click here: it takes your newest Tarkov screenshot of the last 5 minutes by itself.\n"
                              "Your route then starts where you stand and ends at an extract you have.\n"
@@ -369,8 +377,6 @@ class MapsPage(QWidget):
         self.shot.customContextMenuRequested.connect(self.choose_shot)
         self.picked = ""                    # which screenshot was taken by itself, to tell you
         self.shot_read.connect(self.on_shot)
-        for b in (self.back, self.toggle, self.adding, self.shot):
-            b.setStyleSheet(style)
         self.transits = deck(QCheckBox("Use transits", checked=cfg["use_transits"]), "transit")
         self.transits.setToolTip("Let the route end at a transit to another map, also when a quest asks for one.\n"
                                  "Off: it ends at a normal extract. You can still click a transit on the map.")
@@ -379,18 +385,16 @@ class MapsPage(QWidget):
         self.onward = deck(QPushButton("Go on by transit"), "onward")
         self.onward.setToolTip("Plan two maps in one raid: your quests, things to bring and route for both.\n"
                                "You can also click a transit on the map.")
-        self.onward.setStyleSheet(style)
+        look(self.onward, "menu")
         menu = QMenu(self.onward)
         menu.aboutToShow.connect(self.fill_onward)
         self.onward.setMenu(menu)
-        self.bar = QFrame(objectName="trip")
-        self.bar.setStyleSheet("#trip {background: #2a2618; border: 1px solid #f2b91e; border-radius: 6px}")
+        self.bar = look(QFrame(), "chosen")
         self.legs = [QPushButton(checkable=True), QPushButton(checkable=True)]
         self.arrow, self.trip_text = QLabel("→"), QLabel()
-        self.through, self.undo, self.stay = QPushButton(), QPushButton(), QPushButton("✕")
+        self.through, self.undo, self.stay = QPushButton(), QPushButton(), tool("close", "Do not take the transit")
         self.through.setToolTip("Press this once you are on the next map. The raid goes on there.\n"
                                 "A raid screenshot from the next map does the same.")
-        self.stay.setToolTip("Do not take the transit")
         line = QHBoxLayout(self.bar)
         line.setContentsMargins(8, 5, 8, 5)
         for w in (self.legs[0], self.arrow, self.legs[1], self.trip_text):
@@ -398,16 +402,13 @@ class MapsPage(QWidget):
         line.addStretch()
         for w in (self.through, self.undo, self.stay):
             line.addWidget(w)
-        for b in (*self.legs, self.undo, self.stay):
-            b.setStyleSheet(style)
-        self.through.setStyleSheet(style.replace("#333", "#2f7d3b").replace("#ccc", "white"))
+        look(self.through, "go")
         for n, b in enumerate(self.legs):
             b.clicked.connect(lambda _, n=n: self.show_leg(n))
         self.through.clicked.connect(self.go_through)
         self.undo.clicked.connect(self.go_back)
         self.stay.clicked.connect(self.cancel_trip)
-        self.undo_step = QPushButton()
-        self.undo_step.setStyleSheet(style)
+        self.undo_step = deck(QPushButton(), "undo", 16)
         self.undo_step.clicked.connect(self.undo_done)
         QShortcut(QKeySequence.Undo, self, self.undo_done, context=Qt.WidgetWithChildrenShortcut)
         self.again = None               # step to show again when the next plan is ready
@@ -588,7 +589,7 @@ class MapsPage(QWidget):
             return "<p style='margin:3px 0'>No loot of this kind " + (
                 "is known on this map.</p>" if self.aim != QUESTS else "lies near your route. Try a bigger detour.</p>")
         money = self.aim == LOOT and self.cfg["loot_what"] == MONEY or self.aim == QUESTS and self.cfg["way_loot"] == MONEY
-        return f"<p style='margin:3px 0'><b style='color:#e8b846'>{n} loot stop{'s' * (n != 1)}</b>" + (
+        return f"<p style='margin:3px 0'><b style='color:#f5c542'>{n} loot stop{'s' * (n != 1)}</b>" + (
             f", worth about {value / 1000:,.0f}k ₽" if money else "") + f". The whole route takes about {minutes:.0f} minutes" + (
             "." if self.start else ", from its first step. Click your spawn to begin there.") + "</p>"
 
@@ -598,7 +599,7 @@ class MapsPage(QWidget):
         self.stack.setCurrentIndex(int(opened))
         self.back.setVisible(opened)
         self.hint.setText(f"<b style='font-size: 17px'>{self.place}</b>&nbsp;&nbsp; " + (
-                              "<span style='color:#e8b846'>Where did you spawn? Click the nearest blue ?</span>" + (
+                              "<span style='color:#f5c542'>Where did you spawn? Click the nearest blue ?</span>" + (
                                   " Your extracts are set." if self.exits else "")
                               if self.asking() else
                               "This map comes after the transit."
@@ -841,8 +842,8 @@ class MapsPage(QWidget):
         rows = [(q.name, g.text, g.id) for q in self.quests.book.quests for g in q.goals if g.id in skip] if skip and self.quests.book else []
         rows += [("Loot", "A place on the way", g) for g in skip if g.startswith(MARK)]
         return "<h3>Skipped in this raid</h3>" + "".join(
-            f"<p style='margin:3px 0'>• {html.escape(text)} <span style='color:#999'>{html.escape(name)}</span> &nbsp;"
-            f"<a style='color:#e8b846' href='back:{urllib.parse.quote(goal, safe='')}'>Bring back</a></p>"
+            f"<p style='margin:3px 0'>• {html.escape(text)} <span style='color:#a8b2bb'>{html.escape(name)}</span> &nbsp;"
+            f"<a style='color:#5eb3ff' href='back:{urllib.parse.quote(goal, safe='')}'>Bring back</a></p>"
             for name, text, goal in rows) if rows else ""
 
     def meet(self):
@@ -1016,20 +1017,20 @@ class MapsPage(QWidget):
 
     def exits_text(self):
         """Your extracts, above the plan"""
-        ask = "<h3 style='color:#e8b846'>Where did you spawn?</h3><p style='margin:3px 0'>Click the nearest blue ? on " \
+        ask = "<h3 style='color:#f5c542'>Where did you spawn?</h3><p style='margin:3px 0'>Click the nearest blue ? on " \
             "the map. Until then the order of the steps below means nothing.</p>" if self.asking() else ""
         for quest, to in dict.fromkeys(self.plan.wants) if self.plan and not self.ahead() else ():
             if to != self.target():
                 ask += f"<p style='margin:3px 0'><b>{html.escape(quest)}</b> needs the transit to {html.escape(to)}. " \
-                       f"<a style='color:#e8b846' href='trip:{urllib.parse.quote(to)}'>Plan both maps</a></p>"
+                       f"<a style='color:#5eb3ff' href='trip:{urllib.parse.quote(to)}'>Plan both maps</a></p>"
         exits = {n: sure for n, sure in (self.exits or {}).items()
                  if self.transits.isChecked() or not n.startswith("Transit to ")}
         if not exits:
             return ask
         return ask + "<h3>Your extracts</h3><p style='margin:3px 0'>" + ", ".join(
-            html.escape(n) + ("" if sure else " <span style='color:#e08a00'>(???)</span>")
+            html.escape(n) + ("" if sure else " <span style='color:#f5c542'>(???)</span>")
             for n, sure in exits.items()) + "</p>" + (
-            "" if all(exits.values()) else "<p style='margin:3px 0'><span style='color:#999'>??? may be closed or "
+            "" if all(exits.values()) else "<p style='margin:3px 0'><span style='color:#a8b2bb'>??? may be closed or "
             "need something. The route avoids these when it can.</span></p>")
 
     def later_text(self):
@@ -1041,7 +1042,7 @@ class MapsPage(QWidget):
         return f"<h3>Then: {e(to)}</h3><p style='margin:3px 0'>" + (
             f"{len(todo)} quest{'s' * (len(todo) != 1)} to work on: {e(', '.join(todo))}."
             if todo else "None of your quests has something to do there.") + \
-            f" <a style='color:#e8b846' href='leg:{urllib.parse.quote(to)}'>Look at {e(to)}</a></p>"
+            f" <a style='color:#5eb3ff' href='leg:{urllib.parse.quote(to)}'>Look at {e(to)}</a></p>"
 
     def finished(self):
         """Steps that are done. In a raid also those that somebody else needed, when you or they did them."""
@@ -1258,7 +1259,7 @@ class MapsPage(QWidget):
         if last:
             quest, goal = last
             name = quest.name if len(quest.name) < 25 else quest.name[:23] + "…"
-            self.undo_step.setText("↶  Undo: " + name.replace("&", "&&"))
+            self.undo_step.setText("Undo: " + name.replace("&", "&&"))
             self.undo_step.setToolTip(f"<qt>Not done after all (Ctrl+Z):<br><b>{html.escape(quest.name)}</b><br>"
                                       f"{html.escape(goal.text)}</qt>")
 
@@ -1294,11 +1295,7 @@ class MapsPage(QWidget):
         r = self.now()
         self.raid.setVisible(bool(r or self.place))
         self.shot.setVisible(self.in_raid_here())
-        color = "#a33a2c" if r else "#2f7d3b"
-        look = f"QPushButton {{font-weight: bold; padding: 5px 16px; background: {color}; color: white; " \
-               "border: 1px solid #555; border-radius: 5px}"
-        if self.raid.styleSheet() != look:
-            self.raid.setStyleSheet(look)
+        look(self.raid, "danger" if r else "go")
         self.raid.setText(f"Leave raid  ·  {r['place']}  {self.time_text()}" if r else "Enter raid")
 
     def time_text(self):

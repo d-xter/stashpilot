@@ -7,8 +7,7 @@ from PySide6.QtWidgets import QApplication, QDialog, QHBoxLayout, QLabel, QPushB
 
 from .. import VERSION
 from ..core import update
-from .theme import deck, font, picture
-from .tour import MAIN
+from .theme import deck, font, look, picture
 
 
 class UpdateDialog(QDialog):
@@ -23,7 +22,6 @@ class UpdateDialog(QDialog):
         self.setMinimumWidth(560)
         title = QLabel(f"StashPilot {release.version} is out")
         title.setFont(font(24, QFont.Bold, 0.5))
-        title.setStyleSheet("color: #ffcf45")
         have = QLabel(f"You have {VERSION}. " + (
             "This folder is a git copy, so StashPilot does not change it: get the new version with git." if self.by_hand else
             "Do you want to download the new one? StashPilot puts it in place and starts again. "
@@ -37,7 +35,7 @@ class UpdateDialog(QDialog):
         self.no = QPushButton("Not now", autoDefault=False)
         self.no.clicked.connect(self.reject)
         self.yes = QPushButton("Open the download page" if self.by_hand else "Download and restart", default=True)
-        self.yes.setStyleSheet(MAIN + " QPushButton:disabled {background: #6b5a24}")
+        look(self.yes, "main")
         self.yes.clicked.connect(self.start)
         for b in (self.no, self.yes):
             b.setCursor(Qt.PointingHandCursor)
@@ -103,7 +101,7 @@ class UpdateDialog(QDialog):
         self.yes.setEnabled(True)
         self.yes.setText("Try again")
         self.no.setText("Not now")
-        self.tell(f"That did not work, and nothing was changed. You can also <a style='color:#ffcf45' "
+        self.tell(f"That did not work, and nothing was changed. You can also <a style='color:#5eb3ff' "
                   f"href='{self.release.page}'>download it yourself</a>.")
         self.say.setToolTip(error)
 
@@ -119,8 +117,7 @@ class Updates(QObject):
     def __init__(self, window, cfg, save, restart):
         super().__init__(window)
         self.window, self.cfg, self.save, self.restart, self.release = window, cfg, save, restart, None
-        self.button = deck(QPushButton(), "sync")
-        self.button.setStyleSheet("QPushButton {color: #ffcf45; font-weight: bold}")
+        self.button = look(deck(QPushButton(), "save"), "new")
         self.button.clicked.connect(self.ask)
         self.button.hide()
         self.found.connect(self.on_found)

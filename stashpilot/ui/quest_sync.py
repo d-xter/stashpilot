@@ -4,13 +4,12 @@ import threading
 from datetime import datetime
 
 from PySide6.QtCore import QObject, Qt, Signal
-from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (QApplication, QDialog, QDialogButtonBox, QFileDialog, QLabel, QMessageBox, QPushButton, QTreeWidget, QTreeWidgetItem,
                                QVBoxLayout)
 
 from ..core import gamelog, prices
 from ..core.keys import API_TTL, _values
-from .theme import deck
+from .theme import GOLD, deck, look
 
 TITLE = "Sync quests"
 
@@ -53,7 +52,7 @@ class SyncDialog(QDialog):
             group = QTreeWidgetItem(self.tree, [f"{title} ({len(ids)}): {tip[0].lower() + tip[1:]}"])
             group.setFirstColumnSpanned(True)
             group.setFlags(group.flags() | Qt.ItemIsAutoTristate | Qt.ItemIsUserCheckable)
-            group.setForeground(0, QColor(232, 184, 70))
+            group.setForeground(0, GOLD)
             group.setToolTip(0, tip)
             for q in sorted((by_id[i] for i in ids), key=lambda q: (q.trader, q.name)):
                 item = QTreeWidgetItem(group, [q.name, q.trader])
@@ -62,7 +61,7 @@ class SyncDialog(QDialog):
             group.setExpanded(len(ids) <= 25)
         note = QLabel("Steps and kills inside a quest are not in the logs, and quests that only the wiki knows cannot be "
                       "matched. Those stay as you ticked them.", wordWrap=True)
-        note.setStyleSheet("color: #999")
+        look(note, "soft")
         buttons = QDialogButtonBox(QDialogButtonBox.Apply | QDialogButtonBox.Cancel)
         buttons.button(QDialogButtonBox.Apply).clicked.connect(self.accept)
         buttons.rejected.connect(self.reject)

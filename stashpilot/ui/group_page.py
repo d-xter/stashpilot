@@ -6,7 +6,6 @@ import threading
 import time
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
-from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
                                QMessageBox, QPushButton, QStackedWidget, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
                                QWidget)
@@ -15,19 +14,14 @@ from ..core import group
 from ..core.prices import MODES, age
 from .quest_panels import plain
 from .quest_sync import SyncButton
-from .theme import DIM, GOLD, deck, font
+from .theme import DIM, GOLD, GREEN, RED, SOFT, deck, font, look, picture
 
-GREEN = QColor(110, 210, 120)
 QUIET, SLOW, MANY = 4000, 300_000, 120      # ms to wait before sending | the same after this many messages in a day
 GIVEN = 3 * 24 * 3600        # seconds that a step marked for everyone is passed on to those who were away
 NEAR = 60                   # metres between players who spawned together
 DEAD = 3600                 # seconds that a player stays dead at most: no raid takes longer
 TOGETHER = 30 * 60          # seconds between the starts of two players who are in the same raid
 AGAIN = 9 * 3600            # the relay forgets after 12 hours, so say everything again before that
-BUTTON = ("QPushButton {font-weight: bold; padding: 6px 16px; background: #333; color: #ccc; border: 1px solid #555;"
-          " border-radius: 5px} QPushButton:hover {background: #444} QPushButton:disabled {color: #666}")
-MAIN = ("QPushButton {font-weight: bold; padding: 8px 18px; background: #f2b91e; color: black; border-radius: 5px}"
-        "QPushButton:disabled {background: #444; color: #888}")
 ANY = "All maps"
 
 
@@ -409,8 +403,7 @@ class GroupPage(QWidget):
 
     # ---- not in a group
     def start_page(self):
-        card = QFrame(objectName="start")
-        card.setStyleSheet("#start {background: #1a1b19; border: 1px solid #3e3f3a}")
+        card = look(QFrame(), "card")
         card.setFixedWidth(560)
         title = QLabel("PLAY TOGETHER")
         title.setFont(font(28, spacing=2))
@@ -419,15 +412,12 @@ class GroupPage(QWidget):
         self.name = QLineEdit(self.cfg["group_name"], maxLength=20, placeholderText="How your friends know you")
         self.code = QLineEdit(placeholderText="Code from a friend: ABCD-EFGH-IJKL-MNOP")
         self.make = deck(QPushButton("Make a group"), "add")
-        self.make.setStyleSheet(BUTTON)
-        self.enter = QPushButton("Join")
-        self.enter.setStyleSheet(MAIN)
-        self.note = QLabel(wordWrap=True)
-        self.note.setStyleSheet("color: #ffb04a")
+        self.enter = look(QPushButton("Join"), "main")
+        self.note = look(QLabel(wordWrap=True), "warn")
         safe = QLabel("Free and without an account. Your name, quests, game mode and the map you are in a raid on go to the "
                       "group through the public relay ntfy.sh. They are encrypted: only people with the code can read them.",
                       wordWrap=True)
-        safe.setStyleSheet("color: #92907f")
+        look(safe, "soft")
         box = QVBoxLayout(card)
         box.setContentsMargins(28, 24, 28, 24)
         box.setSpacing(10)
@@ -493,8 +483,6 @@ class GroupPage(QWidget):
         copy.clicked.connect(self.copy)
         leave = QPushButton("Leave group")
         leave.clicked.connect(self.leave)
-        for b in (copy, leave):
-            b.setStyleSheet(BUTTON)
         self.state = QLabel()
         top = QHBoxLayout()
         top.addWidget(QLabel("Group code"))
@@ -503,8 +491,8 @@ class GroupPage(QWidget):
         top.addStretch()
         top.addWidget(SyncButton(self.quests))
         top.addWidget(leave)
-        self.trouble = QLabel(wordWrap=True)
-        self.trouble.setStyleSheet("color: #ffb04a; font-size: 14px")
+        self.trouble = look(QLabel(wordWrap=True), "warn")
+        self.trouble.setFont(font(14))
         self.trouble.hide()
         self.players = QHBoxLayout()
         self.players.setSpacing(8)
@@ -523,8 +511,7 @@ class GroupPage(QWidget):
                                "You can always undo it above the map.")
         self.accept.toggled.connect(self.accept_toggled)
         self.listed = []                    # those of your own quests that are in the list
-        self.plan = deck(QPushButton(), "to_map")
-        self.plan.setStyleSheet(MAIN.replace("8px 18px", "5px 14px"))
+        self.plan = look(deck(QPushButton(), "maps", dark=True), "main")
         self.plan.setToolTip("Opens this map with only the quests of this list that you have, to plan a raid together")
         self.plan.clicked.connect(lambda: self.wanted.emit(self.places.currentText(), set(self.listed)))
         bar = QHBoxLayout()
@@ -592,7 +579,7 @@ class GroupPage(QWidget):
         self.state.setText("●  Connected" if on else "●  Not connected, trying again" if trouble else "●  Connecting…")
         self.trouble.setText(f"Not connected: {trouble}.")
         self.trouble.setVisible(bool(trouble))
-        self.state.setStyleSheet(f"color: {'#6ed278' if on else '#ffb04a'}; padding-left: 10px")
+        self.state.setStyleSheet(f"color: {'#70d67a' if on else '#f5c542'}; padding-left: 10px")
         while self.players.count():
             old = self.players.takeAt(0).widget()
             if old:
@@ -600,26 +587,26 @@ class GroupPage(QWidget):
         people = self.group.members()
         modes = {v: k for k, v in MODES.items()}
         for n, m in enumerate(people):
-            card = QFrame(objectName="player")
             dead = self.group.is_dead(m)
             raid = "" if dead else m["raid"]
-            card.setStyleSheet("#player {background: #1a1b19; border: 1px solid %s; border-left: 3px solid %s}" % (
-                ("#3e3f3a", "#55564f") if dead else ("#a33a2c", "#e0503c") if raid else ("#3e3f3a", "#f2b91e" if n == 0 else "#77786f")))
+            card = look(QFrame(), "alert" if raid else "me" if n == 0 else "card")
             seen = "you" if n == 0 else "updated " + (
                 "just now" if time.time() - m["time"] < 90 else age(time.time() - m["time"]) + " ago")
-            other = "" if m["mode"] == people[0]["mode"] else " &nbsp;<span style='color:#ffb04a'>other game mode</span>"
-            text = QLabel(f"<b style='font-size:16px'>{html.escape(m['name'])}</b> &nbsp;<span style='color:#92907f'>{seen}</span>"
+            other = "" if m["mode"] == people[0]["mode"] else " &nbsp;<span style='color:#f5c542'>other game mode</span>"
+            text = QLabel(f"<b style='font-size:16px'>{html.escape(m['name'])}</b> &nbsp;<span style='color:#a8b2bb'>{seen}</span>"
                           f"<br>{len(m['active'])} quests, {html.escape(modes.get(m['mode'], '?'))}{other}"
-                          + (f"<br><span style='color:#ff8a78'><b>In raid: {html.escape(raid)}</b></span>" if raid else "")
-                          + ("<br><b style='color:#ff8a78'>Dead</b>, left out of this raid" if dead else ""))
+                          + (f"<br><span style='color:#e45c5c'><b>In raid: {html.escape(raid)}</b></span>" if raid else "")
+                          + ("<br><b style='color:#e45c5c'>Dead</b>, left out of this raid" if dead else ""))
             inside = QHBoxLayout(card)
             inside.setContentsMargins(12, 7, 12, 8)
+            inside.setSpacing(10)
+            inside.addWidget(picture("player", 30, color=DIM if dead else RED if raid else GOLD if n == 0 else SOFT), 0, Qt.AlignTop)
             inside.addWidget(text, 1)
             text.setEnabled(not dead)
             mark = QPushButton("Alive" if dead else "I died" if n == 0 else "Died")
             mark.setToolTip("Back in: counts for the quests again" if dead else
                             "Leaves this player out of the quest progress until their next raid")
-            mark.setStyleSheet(BUTTON.replace("6px 16px", "4px 9px"))
+            look(mark, "part")
             mark.clicked.connect(lambda _=False, who=m["id"], dead=dead: self.group.set_dead(who, not dead))
             side = QVBoxLayout()
             side.setSpacing(4)
@@ -627,15 +614,14 @@ class GroupPage(QWidget):
             if n:
                 kick = QPushButton("Kick")
                 kick.setToolTip("Remove this player from the group, for everyone")
-                kick.setStyleSheet(BUTTON.replace("6px 16px", "4px 9px"))
+                look(kick, "part")
                 kick.clicked.connect(lambda _=False, who=m["id"], name=m["name"]: self.kick(who, name))
                 side.addWidget(kick)
             side.addStretch()
             inside.addLayout(side)
             self.players.addWidget(card, 1)
         for _ in range(group.MOST - len(people)):
-            free = QLabel("Free place", alignment=Qt.AlignCenter)
-            free.setStyleSheet("color: #5c5d56; border: 1px dashed #3e3f3a; padding: 12px")
+            free = look(QLabel("Free place", alignment=Qt.AlignCenter, enabled=False), "empty")
             self.players.addWidget(free, 1)
         self.fill_quests()
 
@@ -672,7 +658,7 @@ class GroupPage(QWidget):
         self.best.setText(
             f"<span style='font-size:17px'><b>{shared} quest{'s' * (shared != 1)} together</b></span>" + (
                 " &nbsp; Best maps for the group: " + ", ".join(
-                    f"<a style='color:#ffcf45' href='{html.escape(p)}'>{html.escape(p)}</a> ({len(n)})" for p, n in top[:4])
+                    f"<a style='color:#5eb3ff' href='{html.escape(p)}'>{html.escape(p)}</a> ({len(n)})" for p, n in top[:4])
                 if top else "") if len(people) > 1 else
             "<span style='font-size:17px'><b>Nobody else here yet</b></span> &nbsp; Send the group code to your friends."
             if len(self.group.members()) < 2 else

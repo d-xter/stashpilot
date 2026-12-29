@@ -5,17 +5,16 @@ import threading
 from urllib.parse import quote
 
 from PySide6.QtCore import Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QBrush, QColor, QDesktopServices
-from PySide6.QtWidgets import (QComboBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QPushButton, QTextBrowser,
+from PySide6.QtGui import QBrush, QDesktopServices
+from PySide6.QtWidgets import (QComboBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QTextBrowser,
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from ..core.planner import QuestBook
 from ..core.wikiquests import norm
 from .quest_sync import QuestSync, SyncButton
 from .raid_panels import way_text
-from .theme import icon
+from .theme import DIM, GOLD, SOFT, icon
 
-GRAY = QColor(125, 125, 125)
 MINE, NEW, DONE = "mine", "new", "done"     # where a quest stands
 SHOW = {"open": ("Show uncompleted", {MINE, NEW}, "Your quests and the ones you have not started"),
         "mine": ("Show only mine", {MINE}, "The quests you ticked"),
@@ -232,14 +231,14 @@ class QuestPanel(QWidget):
         font = item.font(0)
         if item.parent():               # a step
             font.setStrikeOut(on)
-            item.setForeground(0, GRAY if on else QColor(175, 175, 170))
+            item.setForeground(0, DIM if on else SOFT)
         else:
             font.setBold(on)
             key = item.data(0, Qt.UserRole)[1]
             stands = self.standing(key, {key} if on else (), self.saved("quests_done"))
             past = stands == DONE
             font.setStrikeOut(past)
-            item.setForeground(0, QColor(232, 184, 70) if on else GRAY if past else QBrush())
+            item.setForeground(0, GOLD if on else DIM if past else QBrush())
             item.setHidden(stands not in SHOW[self.show_only.currentData()][1])
         item.setFont(0, font)
 
@@ -318,19 +317,19 @@ class PlanPanel(QTextBrowser):
             self.setHtml("<h3>Raid plan</h3>Tick the quests you have, and the places to visit, the things "
                          "to bring and a route appear here.")
             return
-        small = "<span style='color:#999'>{}</span>".format
+        small = "<span style='color:#a8b2bb'>{}</span>".format
 
         def quest(name):
             link = plan.links.get(name, "")
-            return f"<a style='color:#8fb4d8;text-decoration:none' href='{e(link)}'>{e(name)}</a>" \
+            return f"<a style='color:#5eb3ff;text-decoration:none' href='{e(link)}'>{e(name)}</a>" \
                 if link.startswith("https://") else small(e(name))
-        who = lambda goal: f" <span style='color:#78b9eb'>for {e(', '.join(theirs[goal]))}</span>" if goal in theirs else ""
+        who = lambda goal: f" <span style='color:#5eb3ff'>for {e(', '.join(theirs[goal]))}</span>" if goal in theirs else ""
         out = []
         if plan.bring:
             out.append("<h3>Bring</h3>")
             for text, ids, quests in plan.bring:
                 have = bool(owned & set(ids))
-                out.append(f"<p style='margin:3px 0'>{'<b style=color:#5fc86e>✓</b>' if have else '•'} "
+                out.append(f"<p style='margin:3px 0'>{'<b style=color:#70d67a>✓</b>' if have else '•'} "
                            f"<b>{e(text)}</b>{small(note) if have else ''}"
                            f"<br>{small('for ')}{', '.join(map(quest, quests))}</p>")
         if plan.stops:
@@ -343,19 +342,19 @@ class PlanPanel(QTextBrowser):
                 if n in plan.legs:
                     out.append(f"<p style='margin:3px 0'>{way_text(plan.legs[n])}</p>")
                 out.append(f"<table cellspacing=0 cellpadding=3><tr><td valign=top><a href='#{n}' style='"
-                           f"color:#e8b846;text-decoration:none;font-weight:bold;font-size:15px'>{n}</a></td>"
+                           f"color:#f5c542;text-decoration:none;font-weight:bold;font-size:15px'>{n}</a></td>"
                            f"<td>{lines}</td></tr></table>")
         if plan.end and len(plan.stops) + 1 in plan.legs:
             out.append(f"<p style='margin:3px 0'>{way_text(plan.legs[len(plan.stops) + 1])}</p>")
         if plan.end:
-            out.append(f"<p style='margin:6px 0'>Exit: <b style='color:#5fc86e'>{e(plan.end[0])}</b></p>")
+            out.append(f"<p style='margin:6px 0'>Exit: <b style='color:#70d67a'>{e(plan.end[0])}</b></p>")
         if plan.stops:
             out.append(f"<p style='margin:3px 0'>{small(f'About {round(plan.length, -1):,.0f} m in straight lines. Walls, water and minefields are not taken into account. Check in the raid that this exit is open for you.')}</p>")
         for title, rows in (("Anywhere on the map", plan.anywhere), ("Items to hand in", plan.hand_in)):
             if rows:
                 out.append(f"<h3>{title}</h3>" + "".join(
                     f"<p style='margin:3px 0'>• {e(text)} {quest(q)}" + "".join(
-                        who(goal) + (f" &nbsp;<a style='color:#e8b846' href='skip:{quote(goal, safe='')}'>Skip</a>" if skip else "")
+                        who(goal) + (f" &nbsp;<a style='color:#5eb3ff' href='skip:{quote(goal, safe='')}'>Skip</a>" if skip else "")
                         for goal in goal) + "</p>" for q, text, *goal in rows))
         at = self.verticalScrollBar().value()
         self.setHtml(above + "".join(out) + below)

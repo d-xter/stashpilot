@@ -5,11 +5,8 @@ from PySide6.QtWidgets import (QButtonGroup, QDialog, QGridLayout, QHBoxLayout, 
 
 from ..core.needs import EDITIONS
 from ..core.prices import MODES
-from .theme import font, picture
-from .tour import MAIN
+from .theme import font, look, picture
 
-PICK = ("QPushButton {font-weight: bold; padding: 8px 14px; background: #232421; color: #b5b3a4; border: 1px solid #45463f}"
-        " QPushButton:hover {border-color: #f2b91e} QPushButton:checked {background: #2b2716; color: #ffcf45; border-color: #f2b91e}")
 SOURCE = "https://github.com/d-xter/stashpilot"
 
 
@@ -20,14 +17,12 @@ class Notice(QDialog):
         self.setFixedWidth(520)
         title = QLabel("If you paid for this software you got scammed.", wordWrap=True)
         title.setFont(font(24, QFont.Bold, 0.5))
-        title.setStyleSheet("color: #ffcf45")
         text = QLabel("StashPilot is free, and this project is 100% open source: anyone can read, change and share its code."
-                      f"<br><br>The real one is only here:<br><a style='color:#ffcf45' href='{SOURCE}'>{SOURCE.removeprefix('https://')}</a>"
+                      f"<br><br>The real one is only here:<br><a style='color:#5eb3ff' href='{SOURCE}'>{SOURCE.removeprefix('https://')}</a>"
                       "<br><br>Did you get it somewhere else? Then download it again from there, so you know that nobody changed it. "
                       "Did you pay for it? Ask for your money back.", wordWrap=True, openExternalLinks=True)
         text.setStyleSheet("font-size: 14px")
-        ok = QPushButton("I understand", default=True)
-        ok.setStyleSheet(MAIN)
+        ok = look(QPushButton("I understand", default=True), "main")
         ok.setCursor(Qt.PointingHandCursor)
         ok.clicked.connect(self.accept)
         head = QHBoxLayout()
@@ -51,7 +46,6 @@ class Profile(QDialog):
         self.setFixedWidth(560)
         title = QLabel("Tell StashPilot about your character")
         title.setFont(font(24, QFont.Bold, 0.5))
-        title.setStyleSheet("color: #ffcf45")
         text = QLabel("Prices, quests, traders and your hideout depend on this. You can always change it at the top right.", wordWrap=True)
         text.setStyleSheet("font-size: 14px")
         self.level = QSpinBox(minimum=1, maximum=79, value=level)
@@ -68,7 +62,7 @@ class Profile(QDialog):
             for text_, key in some.items():
                 b = QPushButton(text_, checkable=True, checked=key == on, autoDefault=False)
                 b.setProperty("key", key)
-                b.setStyleSheet(PICK)
+                look(b, "choice")
                 b.setCursor(Qt.PointingHandCursor)
                 group.addButton(b)
                 line.addWidget(b)
@@ -77,8 +71,7 @@ class Profile(QDialog):
         rows.addWidget(QLabel("<b>Level</b>"), 1, 0)
         rows.addWidget(self.level, 1, 1, Qt.AlignLeft)
         rows.setColumnStretch(1, 1)
-        ok = QPushButton("Save", default=True)
-        ok.setStyleSheet(MAIN)
+        ok = look(QPushButton("Save", default=True), "main")
         ok.setCursor(Qt.PointingHandCursor)
         ok.clicked.connect(self.accept)
         box = QVBoxLayout(self)
