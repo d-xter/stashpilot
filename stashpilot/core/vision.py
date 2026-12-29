@@ -50,6 +50,35 @@ def _axis(lines, p):
     return best
 
 
+def _pieces(img):
+    """Border lines that hang together. -> (picture with their numbers, [(x, y, w, h, pixels)] from number 1)"""
+    m = (np.abs(img.astype(int) - BORDER).max(2) <= 6).astype(np.uint8)
+    _, labels, stats, _ = cv2.connectedComponentsWithStats(m, connectivity=8)
+    return labels, [tuple(int(v) for v in s) for s in stats[1:]]
+
+
+def _is_pocket(part, pitch):
+    """Whether this piece is a closed frame around whole cells, like a pocket of a rig."""
+    h, w = part.shape
+    if any(round(v / pitch) < 1 or abs(v - 2 - round(v / pitch) * pitch) > 2.5 for v in (w, h)):
+        return False
+    return all(side.max(axis).mean() > 0.9 for side, axis in (
+        (part[:3], 0), (part[-3:], 0), (part[:, :3], 1), (part[:, -3:], 1)))
+
+
+def _pocket_pitch(img):
+    """Cell size from the pockets of a rig or bag. There are gaps between those, so together they
+    do not make one grid. None if there are not at least two."""
+    labels, pieces = _pieces(img)
+    best = (0, None)
+    for p in KNOWN:
+        found = [area for n, (x, y, w, h, area) in enumerate(pieces, 1)
+                 if min(w, h) > p * 0.9 and _is_pocket(labels[y:y + h, x:x + w] == n, p)]
+        if len(found) > 1:
+            best = max(best, (sum(found), p))
+    return best[1]
+
+
 def find_grid(img):
     m = (np.abs(img.astype(int) - BORDER).max(2) <= 6).astype(np.float32)
     lx, ly = _lines(m.mean(0)), _lines(m.mean(1))
@@ -64,6 +93,8 @@ def find_grid(img):
         return max((f for f in found if f[0] >= top * 0.93), key=lambda f: f[1])
 
     best = pick(KNOWN)
+    if best[0] < 1.3 and (p := _pocket_pitch(img)):
+        return pick([p])[1:]
     if best[0] < 1.3:
         other = pick(np.arange(48, 132, 0.5))
         if other[0] > best[0] * 1.1:
@@ -98,18 +129,22 @@ def _is_border(strip):
 def find_windows(img, pitch):
     """Each open container has its own grid position. -> [(ox, oy, box)], smallest first,
     where box (x0, y0, x1, y1) surrounds the border lines that belong to that grid."""
-    m = (np.abs(img.astype(int) - BORDER).max(2) <= 6).astype(np.uint8)
-    _, labels, stats, _ = cv2.connectedComponentsWithStats(m, connectivity=8)
-    groups = []         # [ox, oy, box, border pixels]
-    for n in sorted(range(1, len(stats)), key=lambda n: -stats[n][4]):
-        x, y, w, h, area = (int(v) for v in stats[n])
-        if min(w, h) < pitch * 0.9 or max(w, h) < pitch * 1.9:
+    labels, pieces = _pieces(img)
+    groups = []         # [ox, oy, box]
+    for n, (x, y, w, h, _) in sorted(enumerate(pieces, 1), key=lambda p: -p[1][4]):
+        if min(w, h) < pitch * 0.9:
             continue
         part = (labels[y:y + h, x:x + w] == n).astype(np.float32)
-        (sx, ox), (sy, oy) = _axis(_lines(part.mean(0)), pitch), _axis(_lines(part.mean(1)), pitch)
-        if min(sx, sy) < 0.6:           # not a grid (some lines may be a pixel off)
+        if _is_pocket(part, pitch):     # its frame is the grid
+            ox, oy = (x - 1) % pitch, (y - 1) % pitch
+        elif max(w, h) < pitch * 1.9:
             continue
-        ox, oy, box = (x + ox) % pitch, (y + oy) % pitch, (x, y, x + w, y + h)
+        else:
+            (sx, ox), (sy, oy) = _axis(_lines(part.mean(0)), pitch), _axis(_lines(part.mean(1)), pitch)
+            if min(sx, sy) < 0.6:       # not a grid (some lines may be a pixel off)
+                continue
+            ox, oy = (x + ox) % pitch, (y + oy) % pitch
+        box = (x, y, x + w, y + h)
         for g in groups:                # large items can split one grid into several pieces
             if all(abs((a - b + pitch / 2) % pitch - pitch / 2) <= 1.5
                    for a, b in ((ox, g[0]), (oy, g[1]))):
