@@ -334,6 +334,7 @@ class MapsPage(QWidget):
     planned = Signal(int, object, str)      # job, Plan, error
     shot_read = Signal(object, object, str)     # the raid it was for, [Shot], error
     got_loot = Signal(object, object, str)      # the QuestBook it is for, LootBook, error
+    recommended = Signal(int, object, str)      # job, Raid or None, error
     ranked = Signal(int, object)                # job, {map: (text, whether it is the best)}
 
     def __init__(self, status, cfg, save, owned, level):
@@ -368,6 +369,13 @@ class MapsPage(QWidget):
         self.parts.picked.connect(self.show_part)
         self.back = deck(Button("All maps"), "back")
         self.toggle = deck(Button("Quest list", checkable=True, checked=cfg["quests_open"]), "quests")
+        self.best = look(deck(Button("Select recommended"), "priority", dark=True), "main")
+        self.best.setToolTip("Switches on what you can really get done here in one raid,\n"
+                             "with your pace and kills from the Plan settings of the Quest Guide")
+        self.best.clicked.connect(self.recommend)
+        self.recommender, self.asked = None, 0      # see GuidePage.recommend
+        self.chose = lambda place, before, after: None      # the app switched quests off here, not you
+        self.recommended.connect(self.on_recommended)
         self.adding = deck(Button("Add quests", checkable=True), "add")
         self.adding.setToolTip("Show all quests of this map, to tick the ones you have")
         self.raid = deck(Button(), "raid")
@@ -441,7 +449,10 @@ class MapsPage(QWidget):
         column = QVBoxLayout(self.side)
         column.setContentsMargins(0, 0, 0, 0)
         column.addWidget(self.parts)
-        column.addWidget(self.adding)
+        picks = QHBoxLayout()
+        picks.addWidget(self.best, 1)
+        picks.addWidget(self.adding, 1)
+        column.addLayout(picks)
         for w in (self.loot, self.quests, self.mine, self.text):
             column.addWidget(w, 1)
         body = QHBoxLayout()
@@ -634,6 +645,7 @@ class MapsPage(QWidget):
         part = self.parts.now() if opened else ""
         self.parts.setVisible(opened)
         self.adding.setVisible(part == "quests" and not looting)
+        self.best.setVisible(part == "quests" and not looting and not self.adding.isChecked() and bool(self.shown()))
         self.adding.setText("Back to the quests of this raid" if self.adding.isChecked() else "Add quests")
         deck(self.adding, "back" if self.adding.isChecked() else "add")
         for w, on in ((self.loot, part == "loot" if opened else looting),
@@ -811,6 +823,9 @@ class MapsPage(QWidget):
             r = self.now()
             self.start, self.spawn_y, self.exits = r.get("start"), r.get("height", 0), r.get("exits")
         self.job += 1               # a plan still being made is for the old map
+        self.asked += 1
+        self.best.setEnabled(True)
+        self.best.setText("Select recommended")
         self.text.say("")
         self.card.hide()
         self.adding.setChecked(False)
@@ -826,6 +841,52 @@ class MapsPage(QWidget):
     def off(self, place=None):
         """Quests you have but do not want to do on this map now."""
         return self.cfg["quests_off"].setdefault(self.quests.mode or "", {}).setdefault(place or self.place or "", [])
+
+    def special(self):
+        """Your quests that make you take a weapon or clothes along on this map. -> {quest id: what}"""
+        book, done = self.quests.book, self.finished()
+        return {q.id: what for q in self.shown() if (what := book.gear(q, self.place, done))} if book else {}
+
+    def one_special(self):
+        """You can only carry the gear of one quest: of several that are on, the one with the least left to do stays."""
+        off, special = self.off(), self.special()
+        on = [q for q in self.shown() if q.id in special and q.id not in off]
+        if len(on) < 2 or self.in_raid_here():
+            return
+        left = lambda q: sum(g.raw.get("count") or 1 for g in q.goals if g.id not in self.finished())
+        keep, before = min(on, key=lambda q: (not q.maps, left(q), q.name)), set(off)
+        off += [q.id for q in on if q is not keep]
+        self.chose(self.place, before, set(off))
+        self.save()
+
+    def recommend(self):
+        if not self.quests.book or not self.recommender:
+            return
+        self.asked += 1
+        job = self.asked
+        self.best.setEnabled(False)
+        self.best.setText("Thinking…")
+        self.recommender(self.place, self.finished(), lambda raid, error: self.recommended.emit(job, raid, error))
+
+    def on_recommended(self, job, raid, error):
+        if job != self.asked:
+            return
+        self.best.setEnabled(True)
+        self.best.setText("Select recommended")
+        if raid is None or raid.place != self.place:
+            if self.place and (error or raid is None):
+                self.mine.note = "Could not work it out: " + error if error else "None of your quests has something to do here in a raid."
+                self.mine.color()
+            return
+        ids, before = {q.id for q in raid.quests}, set(self.off())
+        self.set_off([q.id for q in self.shown() if q.id not in ids and (not q.maps or self.place in q.maps)]
+                     + [i for i in before if i not in {q.id for q in self.shown()}])
+        self.chose(self.place, None, set(self.off()))
+        done = len(raid.finishes) + len(raid.hand_in)
+        self.mine.place = self.place
+        self.mine.note = f"Recommended: {len(ids)} quest{'s' * (len(ids) != 1)}, about {raid.minutes:.0f} minutes" + (
+            f". You can finish {done} of them." if done else ".")
+        self.refresh()
 
     def set_off(self, ids):
         self.off()[:] = ids
@@ -910,6 +971,7 @@ class MapsPage(QWidget):
             quests = [q for q in book.quests if name in q.maps] if book else None
             card.mark(quests and len(quests), sum(q.id in mine for q in quests or []))
         if self.place:
+            self.one_special()
             to, off = self.target(), set(self.off())
             if to:                      # quests that are only for the next map follow the choice made there
                 later = {q.id for q in self.shown() if q.maps and self.place not in q.maps}
@@ -918,7 +980,7 @@ class MapsPage(QWidget):
             mine = {q.id for q in self.shown()}
             off = off - theirs.keys() | set(self.now().get("hide", [])) & theirs.keys() if theirs else off
             self.mine.fill(self.place, [q for q in book.quests if q.id in mine or q.id in theirs] if book else [], off, to or "",
-                           self.friends, {i: names for i, names in theirs.items() if i not in mine})
+                           self.friends, {i: names for i, names in theirs.items() if i not in mine}, self.special())
             self.meet()
             self.mine.set_players(self.players())
             self.later.start()

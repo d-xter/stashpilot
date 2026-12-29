@@ -20,6 +20,7 @@ from .keys import API_TTL, SAME_MAP, _values
 CONFIG = "https://raw.githubusercontent.com/the-hideout/tarkov-dev/main/src/data/maps.json"
 WEEK = 7 * 24 * 3600
 WAY = re.compile(r"use the transit from (.+?) to (.+?)(?: \(|$)", re.I)
+EQUIPPED = re.compile(r"\bwhile (using|wearing)\b", re.I)       # for quests of which only the text tells it
 SAME_SPAWN = 12         # metres: the members of a group start this close together
 ANYWHERE = 5            # a quest that allows more maps than this is not about any one of them
 SAME_STOP = 12          # metres: things this close together are one stop
@@ -378,6 +379,22 @@ class QuestBook:
     def any_of(self, ids):
         names = list(dict.fromkeys(self.item(i) for i in ids))
         return " or ".join(names[:3]) + (f" (or {len(names) - 3} others)" if len(names) > 3 else "")
+
+    def gear(self, quest, place, finished=()):
+        """The weapon or clothes that a quest makes you take along on this map for what is left of it, "" without any"""
+        here = self.places[place].ids if place in self.places else set()
+        for g in quest.goals:
+            o = g.raw
+            if g.id in finished or o.get("optional") or o.get("maps") and not here & set(o["maps"]):
+                continue
+            if o.get("usingWeapon") or o.get("usingWeaponMods"):
+                names = list(dict.fromkeys(map(self.item, o.get("usingWeapon") or ())))
+                return " or ".join(names) if 0 < len(names) < 3 else "a certain kind of weapon"
+            if o.get("wearing"):
+                return "wear " + " + ".join(x["name"] for x in o["wearing"][0]) + " or the like" * (len(o["wearing"]) > 1)
+            if o.get("type") in ("shoot", "extract") and EQUIPPED.search(g.text):
+                return "a certain kind of gear"
+        return ""
 
     def finished_before(self, active, done):
         """Quests that must be finished, because you have one that comes after them."""

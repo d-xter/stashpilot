@@ -8,7 +8,7 @@ Times and kills are estimates. Nothing here looks at the game.
 """
 import math
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from . import planner
 from . import prices
@@ -33,7 +33,8 @@ SEARCH = 4                  # minutes for something without a known place
 SCAVS, PMCS = {"Savage", "assaultGroup", "Marksman"}, {"AnyPmc", "Bear", "Usec"}
 ROUBLES = "5449016a4bdc2d6f028b456f"
 MONEY = {ROUBLES, "5696686a4bdc2da3298b456a", "569668774bdc2da2298b4568"}
-GUNS = 2                    # different weapons to take along
+GUNS = 2                    # different weapons that one quest may ask for
+WORTH_IT = 0.3              # part of the kills of a quest that a raid should bring, to recommend it
 WIDTH = 6                   # orders of raids that are followed at the same time
 
 
@@ -475,12 +476,14 @@ class Guide:
 
         chosen, route, minutes = [], [], 0
         gear = [], [], None
+        special = {j.quest.id for j in jobs if self.book.gear(j.quest, place, state.steps)}       # one of these in a raid
         left = list(jobs)
         while left and len(chosen) < o.most:
             best = None
+            taken = any(j.quest.id in special for j in chosen)
             for j in left:
                 new = self.fits(j, *gear)
-                if new is None:
+                if new is None or taken and j.quest.id in special:
                     continue
                 metres, way = detour(route, j.spots)
                 hunt = 0
@@ -527,6 +530,35 @@ class Guide:
                     text = f"about {math.ceil(kills)} kill{'s' * (math.ceil(kills) != 1)} left"
                 raid.moves.append((j.quest, text))
         return raid
+
+    def recommend(self, place, active, done, steps, o):
+        """What you can really get done in one raid on this map. -> Raid, None when there is nothing to do"""
+        self.raid_cache, self.job_cache, self.open_cache, self.locked = {}, {}, {}, {}
+        active = frozenset(i for i in active if i in self.by_id)
+        full = {g.id for i in active for g in self.by_id[i].goals
+                if g.raw["type"] == "shoot" and o.counts.get(g.id, 0) >= count_of(g)}
+        past = frozenset(self.finished_before(active, done))
+        path = self.path_to(o.goal, past) if o.focus == "Aim for one quest" else []
+        state = State(active, past, frozenset(steps) | full, dict(o.counts))
+        pins, best = dict(o.pins), None
+        for _ in range(len(active) + 1):
+            raid = self.raid(state, place, replace(o, pins=pins), path)
+            if not raid:
+                break
+            best = raid
+            slow = [q for q, _ in raid.moves if pins.get(q.id) != 1 and not self.moves_on(q, raid)]
+            if not slow:
+                break
+            pins.update({q.id: -1 for q in slow})       # their place is for something that you can get done
+            self.raid_cache = {}
+        return best
+
+    @staticmethod
+    def moves_on(quest, raid):
+        """Whether a raid that does not finish a quest still brings it a good bit further"""
+        kills = {g.id: left for q, g, left, _ in raid.kills if q is quest}
+        return any(n / kills[i] >= WORTH_IT if i in kills else True for i, n in raid.done.items()
+                   if any(g.id == i for g in quest.goals))
 
     def play(self, state, raid, o):
         """How things stand after a raid."""

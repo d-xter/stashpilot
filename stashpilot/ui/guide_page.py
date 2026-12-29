@@ -123,6 +123,7 @@ class GuidePage(QWidget):
         self.details, self.busy, self.cards, self.found, self.free = {}, set(), [], [], []
         self.from_start = False                 # show the first raid when the next plan is ready
         self.opened, self.sent = set(), {}      # quests folded open | map -> quests this page switched off there
+        self.spare = None                       # a Guide that was made for a recommendation
         self.lock = threading.Lock()            # the Guide remembers things: one thread at a time
 
         self.focus = QComboBox()
@@ -364,6 +365,31 @@ class GuidePage(QWidget):
         """Pins, kill counts and things you have: each game mode has its own."""
         return self.cfg[what].setdefault(self.quests.mode, empty())
 
+    def settings_now(self):
+        c, first = self.cfg, self.first.currentText()
+        return Options(c["guide_focus"], c["guide_goal"].get(self.quests.mode, ""), c["guide_raids"], c["guide_most"], c["guide_pace"],
+                       c["guide_scavs"], c["guide_pmcs"], self.level(), frozenset(c["guide_avoid"]),
+                       first if first != BEST else "", dict(self.mine("guide_pins")), dict(self.mine("guide_counts")),
+                       frozenset(self.mine("guide_have", list)) | self.owned(), self.prices, c["guide_keys"])
+
+    def recommend(self, place, steps, tell):
+        """Which of your quests make one good raid on this map. steps: finished ones
+        tell: called from another thread with (Raid or None, error)"""
+        book, o = self.quests.book, self.settings_now()
+        active, done = (frozenset(self.quests.saved(k)) for k in ("quests_active", "quests_done"))
+
+        def work():
+            try:
+                with self.lock:
+                    guide = self.guide if self.guide and self.guide.book is book else self.spare
+                    if not guide or guide.book is not book:
+                        guide = self.spare = Guide(book)
+                    raid = guide.recommend(place, active, done, frozenset(steps), o)
+                tell(raid, "")
+            except Exception as error:
+                tell(None, str(error) or repr(error))
+        threading.Thread(target=work, daemon=True).start()
+
     # ---- thinking
     def calculate(self):
         book = self.quests.book
@@ -375,11 +401,7 @@ class GuidePage(QWidget):
             self.show_nothing("Press “Sync quests” to get them from the game's logs, or tick them yourself. The guide then plans your raids. "
                               "<a style='color:#5eb3ff' href='quests'>Open the quest list</a>")
             return
-        c, first = self.cfg, self.first.currentText()
-        o = Options(c["guide_focus"], c["guide_goal"].get(book.mode, ""), c["guide_raids"], c["guide_most"], c["guide_pace"],
-                    c["guide_scavs"], c["guide_pmcs"], self.level(), frozenset(c["guide_avoid"]),
-                    first if first != BEST else "", dict(self.mine("guide_pins")), dict(self.mine("guide_counts")),
-                    frozenset(self.mine("guide_have", list)) | self.owned(), self.prices, c["guide_keys"])
+        o = self.settings_now()
         made_of = book, active, done, steps, o, self.market
         if made_of == self.made_of:             # only came back to this page
             return
@@ -394,7 +416,7 @@ class GuidePage(QWidget):
                 with self.lock:
                     if job != self.job:         # already out of date
                         return
-                    guide = self.guide if self.guide and self.guide.book is book else Guide(book)
+                    guide = next((g for g in (self.guide, self.spare) if g and g.book is book), None) or Guide(book)
                     route = guide.route(active, done, steps, o)
                     needs = guide.needs(active, steps, o, market)
                     result = guide, o, route, needs, guide.without_raid(active, steps, o, market)
@@ -596,12 +618,8 @@ class GuidePage(QWidget):
                 chance = f"about {100 * expected:.0f}% chance" if expected < 0.95 else \
                     f"{math.ceil(left)} to go, expect about {expected:.0f}"
                 out.append(line(f"• {e(g.text)}<br>{small(f'{e(q.name)}: {chance}')}"))
-            for ids, quests in raid.guns:
-                if len(quests) > 1:
-                    out.append(line(f"<b style='color:#70d67a'>One weapon for {len(quests)} quests:</b> "
-                                    f"{e(book.any_of(sorted(ids)))} {small(names(quests))}"))
             if len(raid.guns) > 1:
-                out.append(line(small("Bring two weapons, and share your kills between them.")))
+                out.append(line(small("This quest needs two weapons. Share your kills between them.")))
         if loot or bosses:
             out.append("<h3>Look out for</h3>")
             for name, chance, near in bosses:

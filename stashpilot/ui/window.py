@@ -329,6 +329,7 @@ class Window(QMainWindow):
         self.planner = GuidePage(self.status.emit, self.cfg, self.save_settings, self.maps.quests,
                                  self.maps.owned, self.level.value)
         self.planner.wanted.connect(self.open_raid)
+        self.maps.recommender, self.maps.chose = self.planner.recommend, self.quests_chosen
         self.maps.quests.changed.connect(lambda: self.cfg["view"] in ("trader", "flea", "keys", "hideout", "guns") and self.refresh())  # loaded
         self.planner.quests_wanted.connect(lambda: self.go_to_maps(None))
         self.group = Group(self.cfg, self.save_settings, self.maps.quests)
@@ -1067,6 +1068,11 @@ class Window(QMainWindow):
         self.maps.refresh()
         self.status.emit(f"{place} with the {len(quests)} quests from your group list. Your other quests are only switched "
                          "off for this map: tick them beside the map to add them." if new else f"{place}, with all your quests.")
+
+    def quests_chosen(self, place, before, after):
+        """The app switched quests off on a map. before: what was off, None when you asked for it. Not your own choice: no question about it later"""
+        if not before or before == self.planner.sent.get(place):
+            self.planner.sent[place] = after
 
     def open_raid(self, place, quests):
         """A raid from the Quest Guide: opens its map with only these quests switched on."""

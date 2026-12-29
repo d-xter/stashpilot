@@ -13,6 +13,9 @@ from .theme import BLUE, DIM, GOLD, SOFT, look
 
 
 
+GEAR = "Needs its own weapon or armor: pick one"
+
+
 def tree(*headers):
     t = QTreeWidget()
     t.setHeaderLabels(headers)
@@ -47,28 +50,38 @@ class RaidList(QWidget):
         box.addLayout(top)
         box.addWidget(self.tree, 1)
         self.place, self.folded, self.theirs = None, {}, {}
+        self.gear, self.note = {}, ""        # quests that need their own weapon or clothes | what just changed
         self.tree.itemChanged.connect(self.ticked)
         self.tree.itemDoubleClicked.connect(lambda i, _: i.data(0, Qt.UserRole) and self.wanted.emit(i.data(0, Qt.UserRole)))
         self.tree.itemCollapsed.connect(lambda i: self.folded.__setitem__(i.data(0, Qt.UserRole + 1), True))
         self.tree.itemExpanded.connect(lambda i: self.folded.__setitem__(i.data(0, Qt.UserRole + 1), False))
         self.tree.setProperty("doubles", True)
 
-    def fill(self, place, quests, off, to="", friends=lambda quest: [], theirs={}):
+    def fill(self, place, quests, off, to="", friends=lambda quest: [], theirs={}, gear={}):
         """to: map you go on to by transit. friends: gives the names of those in your group who have a quest too.
-        theirs: {quest id: names} of the quests that only the others in this raid have"""
-        self.theirs = theirs
+        theirs: {quest id: names} of the quests that only the others in this raid have
+        gear: {quest id: what it makes you take along}, for the quests of which you can do one at a time"""
+        self.theirs, self.gear = theirs, gear
+        if place != self.place:
+            self.note = ""
+        quests = sorted(quests, key=lambda q: (not any(g.raw.get("zones") or g.raw.get("possibleLocations") for g in q.goals), q.name.lower()))
+        special, quests = [q for q in quests if q.id in gear], [q for q in quests if q.id not in gear]
         self.place = place
         at = self.tree.verticalScrollBar().value()
         self.tree.blockSignals(True)
         self.tree.clear()
-        for name, part in ((f"On {place}", [q for q in quests if place in q.maps]),
+        for name, part in ((GEAR, special), (f"On {place}", [q for q in quests if place in q.maps]),
                            (f"Then on {to}", [q for q in quests if place not in q.maps and to in q.maps]),
                            ("On any map", [q for q in quests if place not in q.maps and to not in q.maps])):
             if not part:
                 continue
             group = QTreeWidgetItem(self.tree, [name])
             group.setData(0, Qt.UserRole + 1, name[:6])
-            group.setFlags(group.flags() | Qt.ItemIsAutoTristate | Qt.ItemIsUserCheckable)
+            if name != GEAR:
+                group.setFlags(group.flags() | Qt.ItemIsAutoTristate | Qt.ItemIsUserCheckable)
+            else:
+                group.setFirstColumnSpanned(True)
+                group.setToolTip(0, "You can only take the weapon or armor of one of these. Ticking one switches the others off.")
             font = group.font(0)
             font.setBold(True)
             group.setFont(0, font)
@@ -76,6 +89,8 @@ class RaidList(QWidget):
                 also = friends(q)
                 item = QTreeWidgetItem(group, [q.name + (f"  · for {', '.join(theirs[q.id])}" if q.id in theirs else
                                                          f"  · with {', '.join(also)}" if also else ""), q.trader])
+                if q.id in gear:
+                    item.setText(0, f"{item.text(0)}  · {gear[q.id]}")
                 item.setData(0, Qt.UserRole, q.id)
                 item.setCheckState(0, Qt.Unchecked if q.id in off else Qt.Checked)
                 item.setToolTip(0, (f"You do not have this quest, {' and '.join(theirs[q.id])} does. Everyone in the raid sees the same.\n"
@@ -110,12 +125,20 @@ class RaidList(QWidget):
         self.title.setText("" + (
             f"{on} of {total} quests are on. The {len(self.theirs)} in blue are from your group. Untick what you do not want to see."
             if self.theirs else f"{on} of your {total} quests are on. Untick the ones you are not doing now." if total else
-            "You have no quests here yet. Press “Add quests” to tick the ones you have."))
+            "You have no quests here yet. Press “Add quests” to tick the ones you have.")
+            + (f"<br><span style='color:#f5c542'>{html.escape(self.note)}</span>" if self.note else ""))
 
     def ticked(self, item, col):
         if col or not item.data(0, Qt.UserRole):
             return                      # a heading: its quests report themselves
         self.tree.blockSignals(True)
+        self.note = ""
+        if item.checkState(0) == Qt.Checked and item.data(0, Qt.UserRole) in self.gear:
+            others = [i for i in self.items() if i is not item and i.data(0, Qt.UserRole) in self.gear and i.checkState(0) == Qt.Checked]
+            for i in others:
+                i.setCheckState(0, Qt.Unchecked)
+            if others:
+                self.note = "One quest with its own weapon or armor at a time, so the other one is off now."
         self.color()
         self.tree.blockSignals(False)
         self.changed.emit([i.data(0, Qt.UserRole) for i in self.items() if i.checkState(0) != Qt.Checked])

@@ -65,7 +65,7 @@ HELP = {
         "Quests that take nearly anything, like any food, are in this list but do not mark every item in your stash."]),
     "maps": ("Maps", "Plans a route past the quests you have on a map, and follows the raid with you.", [
         "Tick the quests you have, or press <b>Sync quests</b>, and open a map.",
-        "On the right: <b>Route</b> has the steps in the best order, <b>Bring</b> what to take with you. Under <b>Quests</b> you untick the ones that you are not doing now.",
+        "On the right: <b>Route</b> has the steps in the best order, <b>Bring</b> what to take with you. Under <b>Quests</b> you untick the ones that you are not doing now, or press <b>Select recommended</b> for what you can really get done in one raid.",
         "Click your spawn, or an exit where you want to end. Right-click takes that back.", RAID,
         "Mark each step as done. With <b>Undo</b> or Ctrl+Z you take the last one back. <b>Skip</b> leaves a step out of this raid "
         "only, like kills you do not go for. You can bring it back at the end of the plan."], [
@@ -74,6 +74,7 @@ HELP = {
         "The route finishes one area before it goes to the next, even when that is a little longer.",
         "A blue line runs under the ground. The route only changes level at real entrances, and names them.",
         "<b>On the way</b>, under Quests, adds loot stops with a detour as big as you allow.",
+        "Of the quests that need their own weapon or armor, only one can be on at a time.",
         "<b>Transit</b> plans two maps in one raid, or lets the route end at a transit.",
         "Walls and minefields are not taken into account, so look where you walk."]),
     "guide": ("Quest Guide", "Works out which raids and quests bring you the furthest.", [
