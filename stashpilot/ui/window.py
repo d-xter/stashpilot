@@ -43,8 +43,9 @@ LABELS = {"trader": "Sell to trader", "noprice": "No flea price", "later": "Keep
 ORDER = list(LABELS)
 HEADERS = ["Item", "Do", "Trader", "Flea price", "After fee", "Extra on flea", "Note"]
 AMMO_HEADERS = ["Ammo", "Do", "Trader pays", "Stacks", "Rounds", "Damage", "Pen.", "Note"]
-KEY_HEADERS = ["Key", "Map", "Use", "Quests", "Opens", "Behind the lock", "Flea price"]
-KEY_ORDER = ["loot", "both", "quest", "access", "unknown", "poor", "nolock"]
+KEY_HEADERS = ["Key", "Map", "Use", "Your quests", "Quests", "Opens", "Behind the lock", "Flea price"]
+KEY_ORDER = ["loot", "both", "quest", "access", "unknown", "poor", "done", "nolock"]
+QUEST_STATES = {"mine": "You have", "new": "Not started", "done": "Completed", None: "Not known"}
 
 
 class ImageView(QGraphicsView):
@@ -279,6 +280,7 @@ class Window(QMainWindow):
         self.planner = GuidePage(self.status.emit, self.cfg, self.save_settings, self.maps.quests,
                                  self.maps.owned, self.level.value)
         self.planner.wanted.connect(self.open_raid)
+        self.maps.quests.changed.connect(lambda: self.cfg["view"] == "keys" and self.refresh())     # loaded
         self.planner.quests_wanted.connect(lambda: self.go_to_maps(None))
         self.home = HomePage()
         self.home.opened.connect(self.open_section)
@@ -393,7 +395,7 @@ class Window(QMainWindow):
         self.columns = view
         headers, widths = {
             "ammo": (AMMO_HEADERS, (165, 85, 120, 48, 55, 80, 40)),
-            "keys": (KEY_HEADERS, (150, 80, 85, 120, 150, 230))}.get(
+            "keys": (KEY_HEADERS, (150, 80, 85, 190, 120, 150, 230))}.get(
                 view, (HEADERS, (170, 90, 125, 80, 70, 85)))
         self.table.setColumnCount(len(headers))
         self.table.setHorizontalHeaderLabels(headers)
@@ -765,7 +767,8 @@ class Window(QMainWindow):
             if not self.guide_busy:
                 self.load_guide(self.scanner.market)
             return
-        self.scanner.judge_keys(self.results, self.guide)
+        self.maps.quests.load(self.guide.mode)
+        self.scanner.judge_keys(self.results, self.guide, self.maps.quests.standing_of)
         self.show_marked()
         groups = {}             # the same key twice shares a row
         for r in self.results:
@@ -774,18 +777,19 @@ class Window(QMainWindow):
         # unclear ones last, the rest by map and then by use
         groups = sorted(groups.values(), key=lambda g: (
             g[0].verdict != "key", *((g[0].key.map_text in ("None", "Unknown"), g[0].key.map_text,
-            KEY_ORDER.index(g[0].key.use), -g[0].key.score) if g[0].verdict == "key" else ())))
+            KEY_ORDER.index(g[0].key_use), -g[0].key.score) if g[0].verdict == "key" else ())))
         self.rows = [g[0] for g in groups]
         maps = {}
         for r in self.results:
             if r.verdict == "key":
                 for m in r.key.maps or [r.key.map_text]:
-                    maps.setdefault(m, []).append(r.key.use)
+                    maps.setdefault(m, []).append(r.key_use)
         maps.pop("None", None)
         self.total.setText("<b>Keys per map</b><table cellspacing=3>" + "".join(
             f"<tr><td><b>{m}</b></td><td>&nbsp;{len(u)} key{'s' * (len(u) != 1)}: "
             f"{sum(x in ('loot', 'both') for x in u)} for loot, "
-            f"{sum(x in ('quest', 'both') for x in u)} for quests</td></tr>"
+            f"{sum(x in ('quest', 'both') for x in u)} for quests"
+            + (f", <b>{u.count('done')} not needed any more</b>" if "done" in u else "") + "</td></tr>"
             for m, u in sorted(maps.items(), key=lambda kv: -len(kv[1]))) + "</table>")
         self.table.setRowCount(len(groups))
         for n, g in enumerate(groups):
@@ -796,9 +800,10 @@ class Window(QMainWindow):
             if i and i.id in self.cfg["keep"]:
                 name += " (kept)"
             if r.verdict == "key":
-                cells = [name, k.map_text, k.label, ", ".join(k.quests), k.opens, k.loot]
+                cells = [name, k.map_text, r.key_label, self.quests_text(r), ", ".join(q for q, _ in r.quests), k.opens,
+                         k.loot]
             else:
-                cells = [f"“{r.slot.text}” key", "?", "Check", "", r.note, ""]
+                cells = [f"“{r.slot.text}” key", "?", "Check", "", "", r.note, ""]
             cells.append(f"{i.flea:,}" if i and i.flea and r.verdict == "key" else "")
             tip = "\n".join(f"{h}: {t}" for h, t in zip(KEY_HEADERS, cells) if t) \
                 + (f"\nNote: {r.note}" if r.note and r.verdict == "key" else "")
@@ -806,15 +811,27 @@ class Window(QMainWindow):
                 cell = QTableWidgetItem(text)
                 cell.setToolTip("<qt>" + html.escape(tip).replace("\n", "<br>") + "</qt>")
                 if col == 2:
-                    color = scan.KEY_COLORS[k.use] if r.verdict == "key" else scan.COLORS["unknown"]
+                    color = scan.KEY_COLORS[r.key_use] if r.verdict == "key" else scan.COLORS["unknown"]
                     cell.setBackground(QColor(*color))
                     cell.setForeground(QColor(*scan.text_on(color)))
+                elif col == 3 and r.verdict == "key":
+                    states = [s for _, s in r.quests]
+                    cell.setForeground(QColor(110, 210, 120) if r.quests_over else theme.GOLD if "mine" in states
+                                       else theme.DIM)
                 self.table.setItem(n, col, cell)
         checks = sum(r.verdict == "unknown" for r in self.results)
         self.status.emit(
             f"{sum(len(g) for g in groups)} keys, {checks} to check yourself. "
             + ("Could not update key info, some may be missing. " if self.guide.failed else "")
             + "Places and loot: Escape from Tarkov Wiki.")
+
+    @staticmethod
+    def quests_text(r):
+        """How far you are with the quests of a key, the ones that still need it first."""
+        if r.quests_over:
+            return "✓ Quest completed already" if len(r.quests) == 1 else f"✓ All {len(r.quests)} quests completed"
+        return "; ".join(f"{text}: {', '.join(names)}" for state, text in QUEST_STATES.items()
+                         if (names := [q for q, s in r.quests if s == state]))
 
     def toggle_keep(self, row, _):
         i = self.rows[row].item

@@ -30,6 +30,21 @@ class Result:
     alts: list = field(default_factory=list)
     key: KeyInfo | None = None  # what the key is for, in the keys view
     guess: Item | None = None   # best match, even when it was not good enough
+    quests: list = field(default_factory=list)  # keys view: [(quest, "done", "mine", "new" or None if not known)]
+
+    @property
+    def quests_over(self):
+        """You completed every quest that this key is for."""
+        return bool(self.quests) and all(state == "done" for _, state in self.quests)
+
+    @property
+    def key_use(self):
+        """What the key is still good for: as KeyInfo.use, or "done"."""
+        return {"quest": "done", "both": "loot"}.get(self.key.use, self.key.use) if self.quests_over else self.key.use
+
+    @property
+    def key_label(self):
+        return {"done": "Quest done", "loot": "Good loot"}[self.key_use] if self.key_use != self.key.use else self.key.label
 
     @property
     def count(self):
@@ -370,12 +385,13 @@ class Scanner:
                 r.warn = i.flea_warning
         return results
 
-    def judge_keys(self, results, guide):
-        """guide: a KeyGuide for the same game mode."""
+    def judge_keys(self, results, guide, standing=lambda quest: None):
+        """guide: a KeyGuide for the same game mode. standing: tells how far you are with a quest,
+        see Result.quests"""
         found = [r.item.is_key for r in results if r.item]
         mostly_keys = sum(found) * 2 > len(found)       # then an unreadable slot is likely a key
         for r in results:
-            i, r.net, r.warn, r.key = r.item, None, "", None
+            i, r.net, r.warn, r.key, r.quests = r.item, None, "", None, []
             if i is None:
                 r.verdict = "unknown" if r.guess and r.guess.is_key or \
                     mostly_keys and (r.slot.w, r.slot.h) == (1, 1) else "ignored"
@@ -393,6 +409,8 @@ class Scanner:
                     for a in options)
             elif len(options) > 1:
                 r.note = "or " + ", ".join(a.name for a in options[1:])
+            # it may be any of these, so the quests of all of them count
+            r.quests = [(q, standing(q)) for q in dict.fromkeys(q for a in options for q in guide.info[a.id].quests)]
         return results
 
     def judge_ammo(self, img, results, keep, skip_wishlist, damage, pen, both, flesh=False):
@@ -454,7 +472,7 @@ def text_on(c):
 
 KEY_COLORS = {"loot": (90, 225, 130), "both": (80, 205, 255), "quest": (250, 225, 60),
               "access": (195, 135, 255), "poor": (170, 170, 170), "nolock": (255, 90, 90),
-              "unknown": (235, 235, 235)}
+              "unknown": (235, 235, 235), "done": (150, 150, 150)}
 COLORS = {"gun": (255, 170, 40), "unknown": (255, 170, 40),
           "noprice": (255, 170, 40)}
 
@@ -479,7 +497,7 @@ def draw(img, results, view="trader"):
             d.rectangle((x + 1, y + 1, x + w - 1, y + h - 1), fill=(0, 0, 0, 120))
             continue
         c = (trader_color(r.item.trader) if r.verdict == "trader" else
-             KEY_COLORS[r.key.use] if r.verdict == "key" else
+             KEY_COLORS[r.key_use] if r.verdict == "key" else
              FLEA_COLOR if r.verdict in ("flea", "keep") else COLORS[r.verdict])
         d.rectangle((x + 2, y + 2, x + w - 2, y + h - 2), outline=c + (255,), width=3)
         lines = ["?"]
@@ -492,7 +510,7 @@ def draw(img, results, view="trader"):
         elif r.verdict == "trader":
             lines = [r.item.trader, short_price(r.value)]
         elif r.verdict == "key":
-            lines = [r.key.map_short, r.key.label]
+            lines = [r.key.map_short, r.key_label]
         elif r.verdict == "keep":
             lines = ["Keep", f"{r.item.total_damage} / {r.item.pen}"]
         elif r.verdict == "flea":

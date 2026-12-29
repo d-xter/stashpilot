@@ -1,5 +1,6 @@
 """The panels beside the maps: which quests you have, and the plan for the opened map."""
 import html
+import re
 import threading
 
 from PySide6.QtCore import Qt, QTimer, Signal
@@ -122,6 +123,16 @@ class QuestPanel(QWidget):
 
     def active(self):
         return set(self.saved("quests_active"))
+
+    def standing_of(self, name):
+        """How far you are with the quest of this name: done, mine or new. None if that is not known.
+        USEC and BEAR have their own version of some quests: the furthest one counts."""
+        if not self.book or not (self.saved("quests_active") or self.saved("quests_done")):
+            return None
+        plain = lambda n: norm(re.sub(r" \((?:USEC|BEAR|story|hand in the key)\)", "", n))
+        mine, done = self.active(), set(self.saved("quests_done"))
+        found = {self.standing(q.id, mine, done) for q in self.book.quests if plain(q.name) == plain(name)}
+        return next((s for s in (MINE, DONE, NEW) if s in found), None)
 
     def forget(self, quests):
         """As if you never had these: for quests of an earlier character."""
