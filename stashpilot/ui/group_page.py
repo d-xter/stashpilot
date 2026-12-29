@@ -32,7 +32,7 @@ class Group(QObject):
     changed = Signal()                      # members or their quests, or in and out of a group
     problem = Signal(str)
     received = Signal(str, object)          # code, state
-    connection = Signal(str, str)           # code, "on" | "off"
+    connection = Signal(str, str)           # code, "on" or why there is no connection
     sent = Signal(str, object, str)         # code, what was sent, error
     news = Signal(str)                      # something to tell you
     marked = Signal(str, bool, str)         # a friend marked a step for everyone: your goal id, done, text to show
@@ -41,6 +41,7 @@ class Group(QObject):
         super().__init__()
         self.cfg, self.save, self.quests = cfg, save, quests
         self.listener, self.online, self.last, self.busy = None, False, None, False
+        self.trouble = ""                   # why there is no connection
         self.last_time, self.today = 0, (0, 0)      # when we sent | (day, messages sent on it)
         self.later = QTimer(self, singleShot=True)
         self.later.timeout.connect(self.send)
@@ -70,7 +71,7 @@ class Group(QObject):
 
     def join(self, code):
         self.cfg["group"] = dict(code=code, id=secrets.token_hex(8), joined=time.time(), members={})
-        self.last, self.online = None, False
+        self.last, self.online, self.trouble = None, False, ""
         self.save()
         self.connect_()
         self.changed.emit()
@@ -134,7 +135,7 @@ class Group(QObject):
                 group.send(code, state, server)
                 error = ""
             except (OSError, ValueError) as e:
-                error = str(e) or repr(e)
+                error = group.why(e)
             try:
                 self.sent.emit(code, state, error)
             except RuntimeError:            # the window is closed
@@ -297,6 +298,7 @@ class Group(QObject):
     def on_connection(self, code, status):
         if self.now() and self.now()["code"] == code:
             self.online = status == "on"
+            self.trouble = "" if self.online else status
             if self.online and not self.last:
                 self.later.start(QUIET)     # first hear who is there already
             self.note()
@@ -414,6 +416,9 @@ class GroupPage(QWidget):
             top.addWidget(w)
         top.addStretch()
         top.addWidget(leave)
+        self.trouble = QLabel(wordWrap=True)
+        self.trouble.setStyleSheet("color: #ffb04a; font-size: 14px")
+        self.trouble.hide()
         self.players = QHBoxLayout()
         self.players.setSpacing(8)
         self.best = QLabel(wordWrap=True, textFormat=Qt.RichText)
@@ -444,6 +449,7 @@ class GroupPage(QWidget):
         box.setContentsMargins(0, 2, 0, 0)
         box.setSpacing(9)
         box.addLayout(top)
+        box.addWidget(self.trouble)
         box.addLayout(self.players)
         box.addWidget(self.best)
         box.addLayout(bar)
@@ -483,7 +489,10 @@ class GroupPage(QWidget):
             return
         self.shown_code.setText(g["code"])
         on = self.group.online
-        self.state.setText("●  Connected" if on else "●  Connecting…")
+        trouble = self.group.trouble
+        self.state.setText("●  Connected" if on else "●  Not connected, trying again" if trouble else "●  Connecting…")
+        self.trouble.setText(f"Not connected: {trouble}.")
+        self.trouble.setVisible(bool(trouble))
         self.state.setStyleSheet(f"color: {'#6ed278' if on else '#ffb04a'}; padding-left: 10px")
         while self.players.count():
             old = self.players.takeAt(0).widget()

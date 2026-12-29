@@ -8,11 +8,14 @@ import base64
 import hashlib
 import json
 import secrets
+import socket
+import ssl
 import threading
 import time
 import urllib.error
 import urllib.request
 import zlib
+from functools import cache
 
 SERVER = "https://ntfy.sh"
 MOST = 5                    # players in a group
@@ -93,10 +96,35 @@ def first(members):
     return sorted(members, key=lambda m: (m["joined"], m["id"]))[:MOST]
 
 
+@cache
+def trust():
+    """Windows gets the certificates of some sites only when a program of its own needs them, and Python cannot ask for
+    that. So on some PCs the one of the relay is missing: bring our own list as well."""
+    context = ssl.create_default_context()
+    try:
+        import certifi
+        context.load_verify_locations(certifi.where())
+    except (ImportError, OSError):
+        pass
+    return context
+
+
+def why(error):
+    """What to tell somebody who cannot connect"""
+    cause = getattr(error, "reason", error)
+    if isinstance(error, urllib.error.HTTPError):
+        return "the relay ntfy.sh is busy" if error.code == 429 else f"the relay ntfy.sh answers with error {error.code}"
+    if isinstance(cause, ssl.SSLCertVerificationError):
+        return "this PC does not trust the certificate of ntfy.sh. Check the date and time, or your antivirus"
+    if isinstance(cause, (socket.gaierror, TimeoutError, ConnectionError)):
+        return "ntfy.sh cannot be reached. Check your internet, or whether a firewall, antivirus or ad blocker stops it"
+    return f"no connection to ntfy.sh ({cause})"
+
+
 def send(code, state, server=SERVER):
     request = urllib.request.Request(f"{server}/{topic(code)}", data=fit(code, state).encode(), method="POST",
                                      headers={"User-Agent": "StashPilot", "X-Firebase": "no"})
-    with urllib.request.urlopen(request, timeout=20):
+    with urllib.request.urlopen(request, timeout=20, context=trust()):
         pass
 
 
@@ -104,7 +132,7 @@ class Listener:
     """Follows a group in the background until stop()."""
 
     def __init__(self, code, got, status, server=SERVER):
-        """got(state) for every message, status("on" | "off") when the connection changes. Both from a thread."""
+        """got(state) for every message, status("on", or why not) when the connection changes. Both from a thread."""
         self.code, self.got, self.status, self.server, self.running = code, got, status, server, True
         threading.Thread(target=self.work, daemon=True).start()
 
@@ -114,10 +142,11 @@ class Listener:
     def work(self):
         since, wait = "all", 3
         while self.running:
+            trouble = "the connection was closed"
             try:
                 request = urllib.request.Request(f"{self.server}/{topic(self.code)}/json?since={since}",
                                                  headers={"User-Agent": "StashPilot"})
-                with urllib.request.urlopen(request, timeout=100) as stream:    # it shows a sign of life every 45 s
+                with urllib.request.urlopen(request, timeout=100, context=trust()) as stream:    # it shows a sign of life every 45 s
                     for line in stream:
                         if not self.running:
                             return
@@ -130,13 +159,13 @@ class Listener:
                             state = unseal(self.code, event.get("message", ""))
                             if state:
                                 self.got(state)
-            except (OSError, ValueError, KeyError, urllib.error.URLError):
-                pass
+            except (OSError, ValueError, KeyError) as e:
+                trouble = why(e)
             except RuntimeError:        # the window is closed
                 return
             if self.running:
                 try:
-                    self.status("off")
+                    self.status(trouble)
                 except RuntimeError:
                     return
                 time.sleep(wait)
