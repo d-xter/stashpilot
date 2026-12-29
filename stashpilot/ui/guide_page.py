@@ -13,11 +13,15 @@ from ..core.guide import FOCUS, PACES, Guide, Options, count_of, hours_of
 from .map_view import MapView
 from ..core.planner import Plan
 from .quest_panels import PlanPanel
+from .theme import deck, icon, picture
 
 GOLD, GREEN, GRAY, SOFT = QColor(232, 184, 70), QColor(110, 210, 120), QColor(125, 125, 125), QColor(175, 175, 170)
 BUTTON = ("QPushButton {font-weight: bold; padding: 5px 14px; background: #333; color: #ccc; border: 1px solid #555;"
           " border-radius: 5px} QPushButton:hover {background: #444} QPushButton:disabled {color: #666}"
-          "QPushButton:checked {background: #c7a14a; color: black}")
+          "QPushButton:checked {background: #2b2716; color: #ffcf45; border-color: #f2b91e}")
+TAB = ("QPushButton {font-weight: bold; padding: 6px 14px; background: #1c1d1b; color: #ddd; border: 0;"
+       " border-bottom: 3px solid #1c1d1b} QPushButton:hover {background: #2a2b28}"
+       "QPushButton:checked {color: #ffcf45; border-bottom-color: #f2b91e}")
 BEST = "Best map"
 GROUPS = {"done": ("Finish without a raid", "Everything left can be bought or handed in right away"),
           "key": ("Keys", "Tick the ones you own"),
@@ -82,7 +86,7 @@ class RaidCard(QFrame):
 
     def select(self, on):
         self.setStyleSheet("#raid {background: %s; border: %s; border-radius: 8px} QLabel {color: #ddd}" % (
-            ("#3a3426", "2px solid #c7a14a") if on else ("#2a2a2a", "1px solid #4a4a4a")))
+            ("#3a3426", "2px solid #f2b91e") if on else ("#2a2a2a", "1px solid #4a4a4a")))
 
     def mouseReleaseEvent(self, event):
         if event.button() == Qt.LeftButton and self.rect().contains(event.position().toPoint()):
@@ -133,26 +137,28 @@ class GuidePage(QWidget):
         self.first = QComboBox()
         self.first.addItem(BEST)
         self.first.setToolTip("Which map to play first. The raids after it follow from that")
-        self.more = QPushButton("Settings")
+        self.more = deck(QPushButton("Settings"), "settings")
         self.more.setStyleSheet(BUTTON)
         self.more.setMenu(self.settings_menu())
         bar = QHBoxLayout()
-        for text, w in (("What matters:", self.focus), ("", self.goal), ("  Raids to plan:", self.raids),
-                        ("  Start on:", self.first), ("", self.more)):
+        for name, text, w in (("filter", "What matters:", self.focus), ("", "", self.goal),
+                              ("layers", "Raids to plan:", self.raids), ("start", "Start on:", self.first),
+                              ("", "", self.more)):
             if text:
+                bar.addWidget(picture(name))
                 bar.addWidget(QLabel(text))
             bar.addWidget(w)
-        self.sync = QPushButton("Sync quests")
+        self.sync = deck(QPushButton("Sync quests"), "sync")
         self.sync.setStyleSheet(BUTTON)
         self.sync.setToolTip(quests.sync.toolTip())
         self.sync.clicked.connect(quests.sync.click)
         bar.addWidget(self.sync)
         bar.addStretch()
         self.tabs, self.tab_bar = QButtonGroup(self), QHBoxLayout()
-        self.tab_bar.setSpacing(4)
-        for n, text in enumerate(("Raids", "Priorities", "Items and keys")):
-            b = QPushButton(text, checkable=True, checked=n == 0)
-            b.setStyleSheet(BUTTON)
+        self.tab_bar.setSpacing(0)
+        for n, (name, text) in enumerate((("raids", "Raids"), ("priorities", "Priorities"), ("keys", "Items and keys"))):
+            b = deck(QPushButton(text, checkable=True, checked=n == 0), name)
+            b.setStyleSheet(TAB)
             self.tabs.addButton(b, n)
             self.tab_bar.addWidget(b)
         bar.addLayout(self.tab_bar)
@@ -228,7 +234,7 @@ class GuidePage(QWidget):
         self.open_map = QPushButton("Open this raid in Maps")
         self.open_map.setToolTip("Opens the map with only the quests of this raid switched on.\n"
                                  "There you can choose your spawn and exit, and enter the raid.")
-        self.open_map.setStyleSheet("QPushButton {font-weight: bold; padding: 8px; background: #c7a14a; color: black;"
+        self.open_map.setStyleSheet("QPushButton {font-weight: bold; padding: 8px; background: #f2b91e; color: black;"
                                     " border-radius: 5px} QPushButton:disabled {background: #444; color: #888}")
         self.open_map.clicked.connect(self.send)
         right = QWidget()
@@ -255,8 +261,8 @@ class GuidePage(QWidget):
         self.tree.itemCollapsed.connect(lambda i: self.opened.discard(i.data(0, Qt.UserRole)))
         self.tree.itemChanged.connect(self.step_ticked)
         self.tree.currentItemChanged.connect(lambda *_: self.tree_buttons())
-        self.do_first, self.not_now = QPushButton("Do first", checkable=True), QPushButton("Not now", checkable=True)
-        self.over, self.wiki = QPushButton("Quest completed"), QPushButton("Wiki page")
+        self.do_first, self.not_now = deck(QPushButton("Do first", checkable=True), "priority"), QPushButton("Not now", checkable=True)
+        self.over, self.wiki = deck(QPushButton("Quest completed"), "done"), deck(QPushButton("Wiki page"), "link")
         self.do_first.setToolTip("Plan this quest as early as possible")
         self.not_now.setToolTip("Leave this quest out of all raids")
         self.over.setToolTip("Takes it off your list and adds the quests that open up")
@@ -652,8 +658,10 @@ class GuidePage(QWidget):
             q, pin = self.guide.by_id[i], pins.get(i, 0)
             later = len(self.guide.later[i])
             item = QTreeWidgetItem(t, [
-                {1: "★ ", -1: "✕ "}.get(pin, "") + q.name, "not now" if pin < 0 else f"{r.worth[i]}", str(later or ""),
+                "✕ " * (pin < 0) + q.name, "not now" if pin < 0 else f"{r.worth[i]}", str(later or ""),
                 ", ".join(map(str, raid_of.get(i, []))), ", ".join(q.maps) or "any", self.guide.why(q, self.options, path)])
+            if pin > 0:
+                item.setIcon(0, icon("priority"))
             item.setData(0, Qt.UserRole, i)
             item.setChildIndicatorPolicy(QTreeWidgetItem.ShowIndicator)
             item.setToolTip(0, f"{q.trader}\n" + "\n".join("• " + g.text for g in q.goals))

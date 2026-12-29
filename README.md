@@ -5,12 +5,21 @@ and, when you press “Sync quests”, the log files that the game writes. It do
 
 ## What it does
 
+The home screen has two sections. Paste a stash screenshot anywhere and it opens in Stash.
+
+**Stash**
+
 - **Sell to traders / Sell on flea**: paste a stash screenshot and see what to sell where
 - **Ammo** and **Keys**: which rounds to keep, and what each key opens
-- **Maps**: tick your quests, get a route with things to bring, and follow a raid step by step
-- **Flea deals** (+ menu): items that cost less on the flea than a trader pays
-- **Quest Guide** (+ menu): plans your next raids, ranks your quests and lists the items and keys to get
+- **Flea deals**: items that cost less on the flea than a trader pays
 
+**Quests**
+
+- **Maps**: tick your quests, get a route with things to bring, and follow a raid step by step.
+  In a raid, press O twice and Print Screen, then give that picture to the app: the route starts where you
+  stand and ends at an extract you have.
+  Click a transit to plan two maps in one raid, with one quest list and one list of things to bring
+- **Quest Guide**: plans your next raids, ranks your quests and lists the items and keys to get
 - **Sync quests** (in Maps and Quest Guide): gets started, completed and failed quests from the game's logs,
   leaves out everything from before a reset, and shows the changes before saving them
 
@@ -35,8 +44,8 @@ A screenshot can also be scanned without the window:
 ```
 stashpilot/
   core/     prices, screenshot scanning, keys, quests, game logs, routes and the raid planner
-  ui/       the window (window.py) and its pages
-  assets/   pictures the app uses
+  ui/       the window (window.py), the home screen with its list of sections (home_page.py) and the pages
+  assets/   the icon sheets, and in icons/ the separate icons cut from them
   paths.py  where settings and downloads are kept
 ```
 

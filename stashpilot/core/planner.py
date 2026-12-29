@@ -16,6 +16,8 @@ from .keys import API_TTL, SAME_MAP, _values
 
 CONFIG = "https://raw.githubusercontent.com/the-hideout/tarkov-dev/main/src/data/maps.json"
 WEEK = 7 * 24 * 3600
+WAY = re.compile(r"use the transit from (.+?) to (.+?)(?: \(|$)", re.I)
+SAME_SPAWN = 12         # metres: the members of a group start this close together
 ANYWHERE = 5            # a quest that allows more maps than this is not about any one of them
 SAME_STOP = 12          # metres: things this close together are one stop
 SAME_SPOT = 30          # possible places of one item this close together are searched as one
@@ -77,6 +79,9 @@ class Place:
     ids: set            # day and night versions are one place
     exits: list = field(default_factory=list)       # [(name, (x, y, z))]
     codes: dict = field(default_factory=dict)       # the game's own exit name -> name
+    entry: list = field(default_factory=list)       # keys of which you need one to get in
+    same: dict = field(default_factory=dict)        # other name of an exit -> the name in exits
+    spawns: list = field(default_factory=list)      # [(x, y, z)] where a PMC can start, one per spot
     layers: list = field(default_factory=list)      # floors, to tell which one a stop is on
     minutes: int = 0                                # length of a raid
 
@@ -109,6 +114,10 @@ class Plan:
     anywhere: list = field(default_factory=list)    # [(quest, text)]
     hand_in: list = field(default_factory=list)     # [(quest, text)]
     end: tuple | None = None                        # (name, spot)
+    wants: list = field(default_factory=list)       # [(quest, map)] that ask for the transit to that map
+    needs: dict = field(default_factory=dict)       # what bring is made of
+    later: object = None                            # Plan for the map after the transit
+    todo: list = field(default_factory=list)        # names of the quests with something to do here
     length: float = 0
     links: dict = field(default_factory=dict)       # quest name -> wiki page
 
@@ -149,9 +158,18 @@ class QuestBook:
                 title = map_text.get(e["name"], e["name"])
                 if e.get("faction") != "scav":
                     place.codes[e["name"]] = title
-                if e.get("faction") != "scav" and e.get("position") and not any(
-                        title == n or distance(_point(e["position"]), s) < 5 for n, s in place.exits):
-                    place.exits.append((title, _point(e["position"])))
+                if e.get("faction") != "scav" and e.get("position"):
+                    double = next((n for n, s in place.exits if title == n or distance(_point(e["position"]), s) < 5), None)
+                    if double is None:
+                        place.exits.append((title, _point(e["position"])))
+                    elif double != title:
+                        place.same[title] = double
+            place.entry = place.entry or [k if isinstance(k, str) else k["id"] for k in m.get("accessKeys") or []]
+            for s in m.get("spawns") or []:
+                if "player" in (s.get("categories") or []) and {"pmc", "all"} & set(s.get("sides") or []):
+                    spot = _point(s["position"])
+                    if not any(math.dist(spot, o) < SAME_SPAWN for o in place.spawns):
+                        place.spawns.append(spot)
             for t in m.get("transits") or []:
                 to = next((map_text.get(o["name"]) for o in _values(maps["maps"]) if o["id"] == t.get("map")), None)
                 title = f"Transit to {SAME_MAP.get(to, to)}"
@@ -293,18 +311,43 @@ class QuestBook:
             fresh = new                         # some quests open as soon as another is accepted
         return sorted(out, key=lambda o: not o[1]), failed
 
+    # ---- raids over two maps
+    def transits(self, place):
+        """Maps you can go on to from here without leaving the raid"""
+        return list(dict.fromkeys(n[11:] for n, _ in self.places[place].exits
+                                  if n.startswith("Transit to ") and n[11:] in self.places))
+
+    def ways(self, place, active, finished=()):
+        """Quests that ask for a transit from this map. -> [(quest, map it leads to, goal id)]"""
+        return [(q, m[2], g.id) for q in self.quests if q.id in active for g in q.goals
+                if g.id not in finished and (m := WAY.search(g.text)) and m[1] == place and m[2] in self.places]
+
+    def add_later(self, plan, later, to):
+        """Puts what the map after the transit needs on the same bring list."""
+        entry = self.places[to].entry
+        if entry and not any(set(entry) & set(ids) for _, ids, _, _ in plan.needs.values()):
+            plan.bring.append((self.any_of(entry), entry, [f"getting into {to}"]))
+        for key, (text, ids, quests, counts) in later.needs.items():
+            old = plan.needs.get(key)
+            n = sum(v for g, v in counts.items() if not old or g not in old[3])
+            if not old or n:
+                plan.bring.append((text + (f" ×{n}" if n > 1 else "") + f" (for {to})", ids, quests))
+
     # ---- the plan
-    def plan(self, place, active, finished=(), start=None, end=None):
+    def plan(self, place, active, finished=(), start=None, end=None, have=None, transits=True, route=True):
         """active: ids of the quests you have. finished: ids of goals already done.
-        start: (x, y, z) or None. end: name of an exit, or None for the best one."""
+        start: (x, y, z) or None. end: name of an exit, or None for the best one.
+        have: {name: sure} of the exits that are open to you, or None if not known
+        transits: whether the route may end at one. An exit you name yourself always counts.
+        route: False when only the things to bring and the quests matter"""
         here, out = self.places[place], Plan()
         nodes, bring, forced = [], {}, []
 
         def need(kind, ids, quest, text=None, count=0):
-            b = bring.setdefault((kind, frozenset(ids), text), [text or self.any_of(ids), ids, [], 0])
+            b = bring.setdefault((kind, frozenset(ids), text), [text or self.any_of(ids), ids, [], {}])
             if quest.name not in b[2]:
                 b[2].append(quest.name)
-            b[3] += count
+            b[3][g.id] = b[3].get(g.id, 0) + count       # g: the goal being looked at
 
         for q in self.quests:
             if q.id not in active:
@@ -360,12 +403,17 @@ class QuestBook:
                 spots = list({tuple(round(v / 3) for v in s): s for s in spots}.values())
                 places = [_point(p) for l in o.get("possibleLocations") or []
                           if l["map"] in here.ids for p in l["positions"]]
-                if kind == "extract" and o.get("exitName"):
+                way = WAY.search(g.text)
+                if way and way[1] == place:
+                    out.wants.append((q.name, way[2]))
+                    if transits:
+                        forced += [e for e in here.exits if e[0] == "Transit to " + way[2]][:1]
+                elif kind == "extract" and o.get("exitName"):
                     match = [e for e in here.exits if e[0] == here.codes.get(o["exitName"])] or [
                         e for e in here.exits if e[0] in g.text] or [
                         e for e in here.exits if e[0].startswith("Transit to ")
                         and re.search(r"\bto " + re.escape(e[0][11:]), g.text)]
-                    if match:
+                    if match and (transits or not match[0][0].startswith("Transit to ")):
                         forced += match[:1]
                 if o.get("optional") and (kind == "findItem" or (spots or places) and any(
                         p.id not in finished and not p.raw.get("optional") and (
@@ -390,12 +438,22 @@ class QuestBook:
                             kind == "key" and set(ids) & group for kind, group, _ in bring):
                         need("key", ids, q)
 
-        out.bring = [(text + (f" ×{n}" if n > 1 else ""), ids, quests)
-                     for text, ids, quests, n in bring.values()]
+        out.bring = [(text + (f" ×{n}" if (n := sum(counts.values())) > 1 else ""), ids, quests)
+                     for text, ids, quests, counts in bring.values()]
+        out.needs, out.todo = bring, list(dict.fromkeys([n["q"] for n in nodes] + [q for q, _ in out.anywhere]))
+        if not route:
+            return out
+        usable = [e for e in here.exits if transits or not e[0].startswith("Transit to ")]
+        mine = [e for e in usable if e[0] in have] if have else []
+        known = mine or usable
+        if mine:                                # a transit is not in the list of extracts
+            forced = [e for e in forced if e in mine or e[0].startswith("Transit to ")]
+        easy = [e for e in known if not SPECIAL_EXIT.search(e[0])]
         exits = [e for e in here.exits if e[0] == end] or forced[:1] \
-            or [e for e in here.exits if not SPECIAL_EXIT.search(e[0])] or here.exits
-        if forced and not nodes:
-            out.end = exits[0]
+            or [e for e in easy if mine and have[e[0]]] or easy or known
+        if not nodes and (forced or end or start and mine):
+            out.end = min(exits, key=lambda e: distance(start, e[1])) if start else exits[0]
+            out.length = distance(start, out.end[1]) if start else 0
         if nodes:
             route, out.end, out.length = shortest(nodes, start, exits)
             for n, spot in route:

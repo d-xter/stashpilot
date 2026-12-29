@@ -9,19 +9,21 @@ import threading
 import time
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
-from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QPointF, QRectF, QStandardPaths, Qt, QTimer, Signal
 from PySide6.QtGui import (QColor, QFont, QFontMetricsF, QImage, QLinearGradient, QPainter,
                            QPainterPath, QPen, QPixmap)
-from PySide6.QtWidgets import (QHBoxLayout, QLabel, QPushButton, QSplitter, QStackedWidget,
+from PySide6.QtWidgets import (QCheckBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QSizePolicy, QSplitter, QStackedWidget,
                                QVBoxLayout, QWidget)
 
-from ..core import prices
+from ..core import prices, raidshot, scan
 from ..core.keys import API_TTL, WIKI, _values
 from .map_view import MapView
 from ..core.planner import Plan
 from .quest_panels import PlanPanel, QuestPanel
 from .raid_panels import LeaveDialog, RaidList, StepCard
+from .theme import GOLD, deck, font
 
 # name on tarkov.dev -> (picture on the wiki, other versions of the same map)
 MAPS = {
@@ -41,8 +43,7 @@ MAPS = {
     "End of the Line": ("End of Line Banner.png", []),
 }
 SHAPE = 1.5             # preferred width / height of a card
-GAP, RADIUS = 10, 10
-GOLD = QColor(199, 161, 74)
+GAP, RADIUS = 10, 2
 
 
 def _span(values, unit=""):
@@ -111,14 +112,6 @@ def pictures(got):
         return sum(pool.map(one, pages)) < len(todo)
 
 
-def _font(size, weight=QFont.Normal, spacing=0.0):
-    f = QFont("Bahnschrift")
-    f.setPixelSize(max(9, round(size)))
-    f.setWeight(weight)
-    f.setLetterSpacing(QFont.AbsoluteSpacing, spacing)
-    return f
-
-
 class MapCard(QWidget):
     clicked = Signal(str)
 
@@ -184,7 +177,7 @@ class MapCard(QWidget):
 
         h, left = box.height(), 16
         width = box.width() - 2 * left
-        small = _font(min(15, max(12, h * 0.065)))
+        small = font(min(15, max(12, h * 0.065)))
         line = QFontMetricsF(small).height() + 2
         y = h - 14
         for text, color in ((self.bosses or self.raid and "No boss", GOLD.lighter(125) if self.bosses
@@ -196,10 +189,10 @@ class MapCard(QWidget):
                            QFontMetricsF(small).elidedText(text, Qt.ElideRight, width))
                 y -= line
         size = min(30, max(17, h * 0.13))
-        title = _font(size, QFont.Bold, 1.5)
+        title = font(size, QFont.Bold, 1.5)
         wide = QFontMetricsF(title).horizontalAdvance(self.name.upper())
         if wide > width:
-            title = _font(size * width / wide, QFont.Bold, 1.2)
+            title = font(size * width / wide, QFont.Bold, 1.2)
         p.setFont(title)
         p.setPen(Qt.white)
         base = y - 4 - QFontMetricsF(title).descent()
@@ -291,6 +284,7 @@ class MapGrid(QWidget):
 class MapsPage(QWidget):
     """The map cards or one opened map, with your quests and the raid plan beside it."""
     planned = Signal(int, object, str)      # job, Plan, error
+    shot_read = Signal(object, object, str)     # the raid it was for, [Shot], error
 
     def __init__(self, status, cfg, save, owned, level):
         """owned: function that gives the ids of the items in the last screenshot,
@@ -298,6 +292,9 @@ class MapsPage(QWidget):
         super().__init__()
         self.cfg, self.save, self.owned, self.level, self.status, self.mode = cfg, save, owned, level, status, None
         self.place, self.start, self.end, self.plan, self.job, self.stop = None, None, None, None, 0, 0
+        self.spawn_y, self.exits, self.fresh = 0, None, False   # exits: {name: sure} from a screenshot
+        self.trip = None                # (map, map you go on to by transit), also while you look at the second one
+        self.kept, self.given, self.seek = None, [], None   # spot on the first map | last pictures | quest to show
         self.grid = MapGrid(status)
         self.view = MapView()
         self.card = StepCard(self.view)
@@ -305,19 +302,63 @@ class MapsPage(QWidget):
         self.mine = RaidList()
         self.text = PlanPanel()
         style = ("QPushButton {font-weight: bold; padding: 5px 16px; background: #333; color: #ccc;"
-                 " border: 1px solid #555; border-radius: 5px} QPushButton:checked {background: #c7a14a; color: black}")
-        self.back = QPushButton("←  All maps")
-        self.toggle = QPushButton("Quest list", checkable=True, checked=cfg["quests_open"])
-        self.adding = QPushButton("Add quests", checkable=True)
+                 " border: 1px solid #555; border-radius: 5px} QPushButton:checked {background: #2b2716; color: #ffcf45; border-color: #f2b91e}")
+        self.back = deck(QPushButton("All maps"), "all_maps")
+        self.toggle = deck(QPushButton("Quest list", checkable=True, checked=cfg["quests_open"]), "wishlist")
+        self.adding = deck(QPushButton("Add quests", checkable=True), "add")
         self.adding.setToolTip("Show all quests of this map, to tick the ones you have")
-        self.raid = QPushButton()
-        for b in (self.back, self.toggle, self.adding):
+        self.raid = deck(QPushButton(), "raid")
+        self.shot = deck(QPushButton("Raid screenshot"), "paste")
+        self.shot.setToolTip("In the game: press O twice so your extracts show, then Print Screen.\n"
+                             "Choose that picture here, or drop it on the window. Your route then starts where\n"
+                             "you stand and ends at an extract you have. Do it again later to go on from there.")
+        self.shot.clicked.connect(self.choose_shot)
+        self.shot_read.connect(self.on_shot)
+        for b in (self.back, self.toggle, self.adding, self.shot):
             b.setStyleSheet(style)
+        self.transits = deck(QCheckBox("Use transits", checked=cfg["use_transits"]), "transit")
+        self.transits.setToolTip("Let the route end at a transit to another map, also when a quest asks for one.\n"
+                                 "Off: it ends at a normal extract. You can still click a transit on the map.")
+        self.transits.toggled.connect(self.transits_toggled)
+        self.view.transits = self.transits.isChecked()
+        self.onward = deck(QPushButton("Go on by transit"), "onward")
+        self.onward.setToolTip("Plan two maps in one raid: your quests, things to bring and route for both.\n"
+                               "You can also click a transit on the map.")
+        self.onward.setStyleSheet(style)
+        menu = QMenu(self.onward)
+        menu.aboutToShow.connect(self.fill_onward)
+        self.onward.setMenu(menu)
+        self.bar = QFrame(objectName="trip")
+        self.bar.setStyleSheet("#trip {background: #2a2618; border: 1px solid #f2b91e; border-radius: 6px}")
+        self.legs = [QPushButton(checkable=True), QPushButton(checkable=True)]
+        self.arrow, self.trip_text = QLabel("→"), QLabel()
+        self.through, self.undo, self.stay = QPushButton(), QPushButton(), QPushButton("✕")
+        self.through.setToolTip("Press this once you are on the next map. The raid goes on there.\n"
+                                "A raid screenshot from the next map does the same.")
+        self.stay.setToolTip("Do not take the transit")
+        line = QHBoxLayout(self.bar)
+        line.setContentsMargins(8, 5, 8, 5)
+        for w in (self.legs[0], self.arrow, self.legs[1], self.trip_text):
+            line.addWidget(w)
+        line.addStretch()
+        for w in (self.through, self.undo, self.stay):
+            line.addWidget(w)
+        for b in (*self.legs, self.undo, self.stay):
+            b.setStyleSheet(style)
+        self.through.setStyleSheet(style.replace("#333", "#2f7d3b").replace("#ccc", "white"))
+        for n, b in enumerate(self.legs):
+            b.clicked.connect(lambda _, n=n: self.show_leg(n))
+        self.through.clicked.connect(self.go_through)
+        self.undo.clicked.connect(self.go_back)
+        self.stay.clicked.connect(self.cancel_trip)
         self.hint = QLabel()
+        self.hint.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)     # never makes the window wider
         top = QHBoxLayout()
         top.addWidget(self.back)
-        top.addWidget(self.hint)
-        top.addStretch()
+        top.addWidget(self.hint, 1)
+        top.addWidget(self.transits)
+        top.addWidget(self.onward)
+        top.addWidget(self.shot)
         top.addWidget(self.raid)
         top.addWidget(self.adding)
         top.addWidget(self.toggle)
@@ -338,6 +379,7 @@ class MapsPage(QWidget):
         box = QVBoxLayout(self)
         box.setContentsMargins(0, 0, 0, 0)
         box.addLayout(top)
+        box.addWidget(self.bar)
         box.addLayout(body, 1)
         self.back.clicked.connect(lambda: self.open(None))
         self.toggle.toggled.connect(self.toggled)
@@ -356,6 +398,7 @@ class MapsPage(QWidget):
         self.card.closed.connect(lambda: self.show_stop(0))
         self.card.done.connect(self.step_done)
         self.text.stop_clicked.connect(self.show_stop)
+        self.text.trip_clicked.connect(lambda what, to: self.set_trip(to) if what == "trip" else self.show_leg(1))
         self.planned.connect(self.on_planned)
         self.later = QTimer(self, singleShot=True, interval=120)    # several ticks, one plan
         self.later.timeout.connect(self.make_plan)
@@ -382,11 +425,20 @@ class MapsPage(QWidget):
         opened = self.place is not None
         self.stack.setCurrentIndex(int(opened))
         self.back.setVisible(opened)
-        self.hint.setText(f"<b style='font-size: 17px'>{self.place}</b>&nbsp;&nbsp; Click a number to see the step, "
-                          "the map where you spawned, or a green exit. Right-click to reset."
+        self.hint.setText(f"<b style='font-size: 17px'>{self.place}</b>&nbsp;&nbsp; " + (
+                              "<span style='color:#e8b846'>Where did you spawn? Click the nearest blue ?</span>" + (
+                                  " Your extracts are set." if self.exits else "")
+                              if self.asking() else
+                              "This map comes after the transit."
+                              if self.ahead() else
+                              "In the game: O twice, then the screenshot key. Then “Raid screenshot”."
+                              if self.in_raid_here() and not (self.start and self.exits) else
+                              "Click a step, your spawn, an exit or a transit. Right-click resets.")
                           if opened else "Tick the quests you have, then open a map to plan the raid.")
         self.toggle.setVisible(not opened)
         self.adding.setVisible(opened)
+        self.transits.setVisible(opened)
+        self.show_trip()
         self.quests.setVisible(self.adding.isChecked() if opened else self.toggle.isChecked())
         self.mine.setVisible(opened and not self.adding.isChecked())
         self.text.setVisible(opened)
@@ -398,8 +450,147 @@ class MapsPage(QWidget):
         self.arrange()
         self.save()
 
-    def open(self, place):
+    def transits_toggled(self, on):
+        self.cfg["use_transits"] = self.view.transits = on
+        self.save()
+        if self.place:
+            self.make_plan()
+
+    # ---- two maps in one raid
+    def target(self):
+        """The map you go on to from the opened one, or None"""
+        return self.trip[1] if self.trip and self.trip[0] == self.place else None
+
+    def ahead(self):
+        """Whether you are looking at the map after the transit."""
+        return bool(self.trip) and self.trip[1] == self.place
+
+    def raid_on_trip(self):
+        r = self.now()
+        return bool(r and self.trip) and r["mode"] == self.quests.mode and r["place"] == self.trip[0]
+
+    def fill_onward(self):
+        menu, book, r = self.onward.menu(), self.quests.book, self.now()
+        menu.clear()
+        if not book or self.place not in book.places:
+            return
+        mine = self.quests.active()
+        asked = {}
+        for q, to, _ in book.ways(self.place, mine, self.finished()):
+            asked.setdefault(to, []).append(q.name)
+        count = {to: sum(q.id in mine and to in q.maps for q in book.quests) for to in book.transits(self.place)}
+        read = [n for n in self.exits or {} if n.startswith("Transit to ")]
+        for to in sorted(count, key=lambda t: (t not in asked, -count[t])):
+            text = f"{to}:  {count[to]} of your quests"
+            if to in asked:
+                text += ",  needed for " + " and ".join(dict.fromkeys(asked[to]))
+            if read and "Transit to " + to not in read:
+                text += "  (not on your list of extracts)"
+            menu.addAction(text, lambda to=to: self.set_trip(to))
+        if not count:
+            menu.addAction("There is no transit on this map").setEnabled(False)
+
+    def set_trip(self, to):
+        """to: map to go on to from the opened one, or None to stay"""
+        if self.ahead() or not self.quests.book or to and to not in self.quests.book.transits(self.place):
+            return
+        self.trip, self.end, self.kept = (self.place, to) if to else None, None, None
+        if self.in_raid_here():
+            self.now()["to"] = to
+        if to:                          # one choice for both maps: quests that are off here are off there too
+            here, there = self.off(), self.off(to)
+            both = {q.id for q in self.shown() if self.place in q.maps or not q.maps}
+            there[:] = [i for i in there if i not in both] + [i for i in here if i in both]
+        self.save()
+        self.arrange()
+        self.refresh()
+
+    def cancel_trip(self):
+        if self.ahead():
+            self.show_leg(0)
+        self.set_trip(None)
+
+    def show_leg(self, n):
+        """Looks at the first or second map of the trip."""
+        trip = self.trip
+        if not trip or self.place == trip[n]:
+            self.show_trip()
+            return
+        kept = self.kept if n == 0 else (self.start, self.spawn_y)
+        self.open(trip[n], trip)
+        self.kept = kept
+        if n == 0 and kept and not self.in_raid_here():
+            self.start, self.spawn_y = kept
+            self.make_plan()
+
+    def show_trip(self):
+        r, trip = self.now(), self.trip
+        been = r["been"][-1]["place"] if self.in_raid_here() and r.get("been") else ""
+        self.bar.setVisible(self.place is not None and bool(trip or been))
+        self.onward.setVisible(self.place is not None and not self.ahead())
+        for w in (*self.legs, self.arrow, self.stay):
+            w.setVisible(bool(trip))
+        self.through.setVisible(self.raid_on_trip())
+        self.undo.setVisible(bool(been) and not trip)
+        if trip:
+            for n, b in enumerate(self.legs):
+                b.setText(f"{n + 1}  {trip[n]}")
+                b.setChecked(trip[n] == self.place)
+            self.trip_text.setText("One raid, two maps. " + (
+                "The bring list covers both." if self.target() else ""))
+            self.through.setText(f"I took the transit: go to {trip[1]}")
+        elif been:
+            self.trip_text.setText(f"You came from <b>{been}</b> in this raid.")
+            self.undo.setText(f"Not there yet: back to {been}")
+
+    def go_through(self):
+        """You took the transit: the raid goes on on the next map."""
+        r, book = self.now(), self.quests.book
+        if not self.raid_on_trip() or not book:
+            return
+        old, to = r["place"], self.trip[1]
+        saved = self.quests.saved("quests_steps")
+        ways = [(q, goal) for q, there, goal in book.ways(
+            old, self.quests.active() - set(self.off(old)), saved) if there == to]
+        saved += [goal for _, goal in ways]
+        r.setdefault("been", []).append({k: r.get(k) for k in ("place", "since", "done", "start", "height", "exits", "to")}
+                                        | {"ticked": [goal for _, goal in ways]})
+        r.update(place=to, since=time.time(), done=[], start=None, height=0, exits=None, to=None)
+        self.save()
+        self.quests.fill()
+        self.open(to)
+        self.status(f"The raid goes on on {to}." + "".join(
+            f" Ticked for {n}: the transit." for n in dict.fromkeys(q.name for q, _ in ways)))
+
+    def go_back(self):
+        """The transit was not taken after all."""
+        r = self.now()
+        if self.in_raid_here() and r.get("been"):
+            old = r["been"].pop()
+            ticked = old.pop("ticked")
+            saved = self.quests.saved("quests_steps")
+            saved[:] = [i for i in saved if i not in ticked]
+            r.update(old)
+            self.save()
+            self.quests.fill()
+            self.open(r["place"])
+
+    def shown(self):
+        """Your quests for the opened map, and for the one after it"""
+        mine, to = self.quests.active(), self.target()
+        return [q for q in self.quests.book.quests if q.id in mine and (
+            not q.maps or self.place in q.maps or to in q.maps)] if self.quests.book else []
+
+    def open(self, place, trip=None):
+        r = self.now()
+        if r and r.get("to") and r["mode"] == self.quests.mode and place in (r["place"], r["to"]):
+            trip = r["place"], r["to"]
+        self.trip, self.kept = trip, None
         self.place, self.start, self.end, self.plan, self.stop = place, None, None, None, 0
+        self.spawn_y, self.exits, self.fresh = 0, None, False
+        if self.in_raid_here():     # what a screenshot told earlier in this raid
+            r = self.now()
+            self.start, self.spawn_y, self.exits = r.get("start"), r.get("height", 0), r.get("exits")
         self.job += 1               # a plan still being made is for the old map
         self.text.clear()
         self.card.hide()
@@ -411,12 +602,15 @@ class MapsPage(QWidget):
             self.view.show_plan(Plan(), [], None)
         self.refresh()
 
-    def off(self):
+    def off(self, place=None):
         """Quests you have but do not want to do on this map now."""
-        return self.cfg["quests_off"].setdefault(self.quests.mode or "", {}).setdefault(self.place or "", [])
+        return self.cfg["quests_off"].setdefault(self.quests.mode or "", {}).setdefault(place or self.place or "", [])
 
     def set_off(self, ids):
         self.off()[:] = ids
+        if self.target():
+            there, both = self.off(self.target()), {q.id for q in self.shown()}
+            there[:] = [i for i in there if i not in both] + list(ids)
         self.save()
         self.later.start()
 
@@ -427,19 +621,161 @@ class MapsPage(QWidget):
             quests = [q for q in book.quests if name in q.maps] if book else None
             card.mark(quests and len(quests), sum(q.id in mine for q in quests or []))
         if self.place:
-            self.mine.fill(self.place, [q for q in self.quests.here() if q.id in mine], set(self.off()))
+            to, off = self.target(), set(self.off())
+            if to:                      # quests that are only for the next map follow the choice made there
+                later = {q.id for q in self.shown() if q.maps and self.place not in q.maps}
+                off = off - later | set(self.off(to)) & later
+            self.mine.fill(self.place, self.shown(), off, to or "")
             self.later.start()
 
     # ---- plan
     def pick_start(self, at):
-        self.start = at
+        self.start, self.spawn_y = at, 0
+        if at and self.quests.book and self.place in self.quests.book.places:       # the floor of the spawn you clicked
+            self.spawn_y = next((y for x, y, z in self.quests.book.places[self.place].spawns
+                                 if math.dist((x, z), at) < 1), 0)
+        self.fresh = at is not None and self.in_raid_here()
         if at is None:
-            self.end = None
+            self.end = self.exits = None
+        self.remember()
         self.make_plan()
 
     def pick_exit(self, name):
+        to = name[11:] if name.startswith("Transit to ") else ""
+        if to and not self.ahead():
+            self.set_trip(None if self.target() == to else to)
+            return
+        if self.target():
+            self.set_trip(None)
         self.end = None if self.end == name else name
         self.make_plan()
+
+    def asking(self):
+        """In a raid without a known spawn: any route would be a guess."""
+        return self.in_raid_here() and not self.start
+
+    def remember(self):
+        """Keeps your start and extracts with the raid, for when the app or the map is closed."""
+        if self.in_raid_here():
+            self.now().update(start=self.start, height=self.spawn_y, exits=self.exits)
+            self.save()
+        self.arrange()
+
+    @staticmethod
+    def game_shots():
+        """Where the game saves its own screenshots"""
+        return str(Path(QStandardPaths.writableLocation(QStandardPaths.DocumentsLocation))
+                   / "Escape from Tarkov" / "Screenshots")
+
+    def choose_shot(self):
+        own = self.game_shots()         # those hold your position, so they come first
+        folder = own if Path(own).is_dir() else self.cfg["shots_folder"]
+        paths, _ = QFileDialog.getOpenFileNames(self, "Choose your raid screenshot", folder if Path(folder).is_dir() else "",
+                                                "Images (*.png *.jpg *.jpeg *.bmp *.webp)")
+        if paths:
+            self.cfg["shots_folder"] = str(Path(paths[0]).parent)
+            self.save()
+            self.read_shots(paths)
+
+    def read_shots(self, shots):
+        """shots: paths, or pictures from the clipboard"""
+        if self.ahead() and self.raid_on_trip():
+            self.open(self.trip[0])
+        self.given = shots
+        raid, book, place = self.now(), self.quests.book, self.place
+        folders = {self.game_shots(), self.cfg["shots_folder"] or self.game_shots()}
+        if not self.in_raid_here() or not book:
+            return
+        self.shot.setEnabled(False)
+        self.status("Reading your raid screenshot…")
+        asked = time.time()
+
+        def work():
+            try:
+                found = [raidshot.read(Path(s).name, scan.read_image(s), book.places, place) if isinstance(s, str)
+                         else raidshot.read("", s, book.places, place) for s in shots]
+                if not any(f.spot for f in found):      # made with Windows: the game may have saved one too
+                    last = shots[-1]
+                    found[-1].spot = raidshot.nearby(folders, Path(last).stat().st_mtime if isinstance(last, str) else asked)
+                    found[-1].borrowed = True
+                self.shot_read.emit(raid, found, "")
+            except Exception as e:
+                self.shot_read.emit(raid, [], str(e) or repr(e))
+        threading.Thread(target=work, daemon=True).start()
+
+    def on_shot(self, raid, shots, error):
+        self.shot.setEnabled(True)
+        if raid is not self.now() or not self.in_raid_here():      # that raid is over
+            return
+        if error:
+            self.status("Could not read the screenshot: " + error)
+            return
+        spot = next((s.spot for s in reversed(shots) if s.spot), None)
+        exits = {}
+        for s in shots:
+            exits.update(s.exits)
+        other = next((s.other for s in shots if s.other), "")
+        if other and not exits and other == self.target():      # you are already through the transit
+            self.go_through()
+            self.read_shots(self.given)
+            return
+        if other and not exits:
+            self.status(f"These are extracts of {other}, but this raid is on {self.place}. Nothing was changed.")
+            return
+        off_map = spot and not self.view.covers(spot[0], spot[2])
+        if off_map:
+            spot = None
+            off_map = not any(s.borrowed for s in shots)    # that picture was of another raid
+        if spot:
+            self.start, self.spawn_y = (spot[0], spot[2]), spot[1]
+            raid["done"] = []           # go on from here: finished steps leave the map
+        if exits:
+            self.exits, self.end = exits, None
+        said = ["Found where you are." if spot else
+                f"The place in the file name is not on {self.place}." if off_map else
+                "Your extracts are set." if exits and self.start else
+                "Your extracts are set. Now click the blue ? where you spawned: a picture made with Windows does not "
+                "hold your position, only one that the game saves itself." if exits else
+                "No position or extracts found. In the game, press O twice and then Print Screen."]
+        if exits:
+            said.append(f"{len(exits)} extract{'s' * (len(exits) != 1)} read: {', '.join(exits)}.")
+        elif spot:
+            said.append("No extracts read" + (", keeping the ones from before." if self.exits else
+                        ": press O twice in the game before you take the screenshot."))
+        self.status(" ".join(said))
+        if spot or exits:
+            self.fresh = True
+            self.remember()
+            self.make_plan()
+
+    def exits_text(self):
+        """Your extracts, above the plan"""
+        ask = "<h3 style='color:#e8b846'>Where did you spawn?</h3><p style='margin:3px 0'>Click the nearest blue ? on " \
+            "the map. Until then the order of the steps below means nothing.</p>" if self.asking() else ""
+        for quest, to in dict.fromkeys(self.plan.wants) if self.plan and not self.ahead() else ():
+            if to != self.target():
+                ask += f"<p style='margin:3px 0'><b>{html.escape(quest)}</b> needs the transit to {html.escape(to)}. " \
+                       f"<a style='color:#e8b846' href='trip:{urllib.parse.quote(to)}'>Plan both maps</a></p>"
+        exits = {n: sure for n, sure in (self.exits or {}).items()
+                 if self.transits.isChecked() or not n.startswith("Transit to ")}
+        if not exits:
+            return ask
+        return ask + "<h3>Your extracts</h3><p style='margin:3px 0'>" + ", ".join(
+            html.escape(n) + ("" if sure else " <span style='color:#e08a00'>(???)</span>")
+            for n, sure in exits.items()) + "</p>" + (
+            "" if all(exits.values()) else "<p style='margin:3px 0'><span style='color:#999'>??? may be closed or "
+            "need something. The route avoids these when it can.</span></p>")
+
+    def later_text(self):
+        """What waits after the transit, below the plan"""
+        to, plan = self.target(), self.plan
+        if not to or not plan or plan.later is None:
+            return ""
+        e, todo = html.escape, plan.later.todo
+        return f"<h3>Then: {e(to)}</h3><p style='margin:3px 0'>" + (
+            f"{len(todo)} quest{'s' * (len(todo) != 1)} to work on: {e(', '.join(todo))}."
+            if todo else "None of your quests has something to do there.") + \
+            f" <a style='color:#e8b846' href='leg:{urllib.parse.quote(to)}'>Look at {e(to)}</a></p>"
 
     def finished(self):
         return set(self.quests.saved("quests_steps"))
@@ -449,16 +785,23 @@ class MapsPage(QWidget):
         if not book or self.place not in book.places:
             return
         self.job += 1
-        job, place, end = self.job, self.place, self.end
+        job, place, end, have = self.job, self.place, self.end, self.exits
+        transits, to = self.transits.isChecked(), self.target()
         mine, finished = self.quests.active() - set(self.off()), self.finished()
+        if to:
+            end, there, known = "Transit to " + to, self.quests.active() - set(self.off(to)), set(finished)
         if self.in_raid_here():     # steps done in this raid stay on the map, so the numbers do not change
             finished -= set(self.now()["done"])
-        # the height you spawn at is unknown: 0 is close enough for a route
-        start = (self.start[0], 0, self.start[1]) if self.start else None
+        # the height is only known from a screenshot: 0 is close enough for a route
+        start = (self.start[0], self.spawn_y, self.start[1]) if self.start else None
 
         def work():
             try:
-                self.planned.emit(job, book.plan(place, mine, finished, start, end), "")
+                plan = book.plan(place, mine, finished, start, end, have, transits)
+                if to:
+                    plan.later = book.plan(to, there, known, route=False)
+                    book.add_later(plan, plan.later, to)
+                self.planned.emit(job, plan, "")
             except Exception as e:
                 self.planned.emit(job, None, str(e) or repr(e))
         threading.Thread(target=work, daemon=True).start()
@@ -468,17 +811,23 @@ class MapsPage(QWidget):
             return
         old = self.plan.stops[self.stop - 1].tasks[0][3] if self.stop and self.plan else None
         self.plan = plan
-        self.text.show_plan(plan, self.owned(), self.start is not None, error)
+        self.text.show_plan(plan, self.owned(), self.start is not None, error, self.exits_text(), self.later_text())
         # the card stays with its step, also when that has another number now
         self.stop = next((n for n, s in enumerate(plan.stops if plan else [], 1)
                           if any(t[3] == old for t in s.tasks)),
                          min(self.stop, len(plan.stops)) if plan else 0)     # it is gone: the one after it
+        if self.fresh and plan:         # a new route: begin at its first step
+            self.fresh, self.stop = False, 0 if self.asking() else min(1, len(plan.stops))
         self.draw()
+        if self.seek and plan:
+            quest, self.seek = self.seek, None
+            self.show_quest(quest)
 
     def draw(self):
         if self.plan:
             self.view.show_plan(self.plan, self.quests.book.places[self.place].exits, self.start,
-                                self.stop, self.finished())
+                                self.stop, self.finished(), self.exits,
+                                self.quests.book.places[self.place].spawns if self.asking() else ())
         if self.stop:
             self.card.show_stop(self.stop, len(self.plan.stops), self.plan.stops[self.stop - 1].tasks,
                                 self.finished(), self.plan.links)
@@ -498,7 +847,11 @@ class MapsPage(QWidget):
             self.show_stop(max(1, min(len(self.plan.stops), self.stop + way)))
 
     def show_quest(self, quest):
-        name = next((q.name for q in self.quests.book.quests if q.id == quest), None)
+        name, maps = next(((q.name, q.maps) for q in self.quests.book.quests if q.id == quest), (None, []))
+        if self.target() in maps and self.place not in maps:       # it is on the next map: show it there
+            self.show_leg(1)
+            self.seek = quest
+            return
         n = next((n for n, s in enumerate(self.plan.stops if self.plan else [], 1)
                   if any(t[0] == name for t in s.tasks)), 0)
         self.show_stop(n)
@@ -527,9 +880,13 @@ class MapsPage(QWidget):
         r = self.now()
         return bool(r) and r["place"] == self.place and r["mode"] == self.quests.mode
 
+    def takes_shots(self):
+        return self.in_raid_here() or self.ahead() and self.raid_on_trip()
+
     def show_clock(self):
         r = self.now()
         self.raid.setVisible(bool(r or self.place))
+        self.shot.setVisible(self.in_raid_here())
         color = "#a33a2c" if r else "#2f7d3b"
         look = f"QPushButton {{font-weight: bold; padding: 5px 16px; background: {color}; color: white; " \
                "border: 1px solid #555; border-radius: 5px}"
@@ -552,10 +909,13 @@ class MapsPage(QWidget):
         if not r:
             if not self.quests.book:
                 return
-            self.cfg["raid"] = dict(mode=self.quests.mode, place=self.place, since=time.time(), done=[])
-            self.save()
-            self.show_clock()
-            if self.plan and self.plan.stops and not self.stop:
+            if self.ahead():            # the raid begins on the first map
+                self.show_leg(0)
+            self.cfg["raid"] = dict(mode=self.quests.mode, place=self.place, since=time.time(), done=[], to=self.target())
+            self.remember()         # a start you clicked before
+            if self.asking():
+                self.show_stop(0)
+            elif self.plan and self.plan.stops and not self.stop:
                 self.show_stop(1)
         elif r["mode"] != self.quests.mode or not self.quests.book:
             mode = next((k for k, v in prices.MODES.items() if v == r["mode"]), r["mode"])
@@ -565,12 +925,13 @@ class MapsPage(QWidget):
 
     def leave(self):
         r, book, mine = self.now(), self.quests.book, self.quests.active()
-        off = set(self.cfg["quests_off"].get(r["mode"], {}).get(r["place"], []))
+        legs = [b["place"] for b in r.get("been", [])] + [r["place"]]
+        off = {leg: set(self.cfg["quests_off"].get(r["mode"], {}).get(leg, [])) for leg in legs}
         yours = [q for q in book.quests if q.id in mine]
-        here = [q for q in yours if q.id not in off and (r["place"] in q.maps or not q.maps)]
-        here.sort(key=lambda q: r["place"] not in q.maps)       # quests for any map last
+        here = [q for q in yours if any(q.id not in off[leg] and (leg in q.maps or not q.maps) for leg in legs)]
+        here.sort(key=lambda q: not set(legs) & set(q.maps))       # quests for any map last
         done = self.quests.saved("quests_done")
-        dialog = LeaveDialog(self, r["place"], self.time_text(), here, [q for q in yours if q not in here],
+        dialog = LeaveDialog(self, " → ".join(legs), self.time_text(), here, [q for q in yours if q not in here],
                              self.finished(), lambda ids: book.unlocked(ids, mine, done, self.level()))
         if dialog.exec() == LeaveDialog.Accepted:
             self.finish(dialog.completed(), dialog.added(), dialog.failed, dialog.step_states())
@@ -580,9 +941,10 @@ class MapsPage(QWidget):
         """Saves what the raid brought."""
         self.quests.store(completed, added, failed, steps)
         self.cfg["raid"] = None
-        self.start = self.end = None
-        self.stop = 0
+        self.start = self.end = self.exits = self.trip = self.kept = None
+        self.spawn_y, self.stop = 0, 0
         self.save()
+        self.arrange()
         self.quests.fill()
         self.refresh()
         self.draw()

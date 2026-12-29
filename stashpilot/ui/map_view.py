@@ -12,6 +12,7 @@ from PySide6.QtWidgets import QFrame, QGraphicsItem, QGraphicsScene, QGraphicsVi
 
 from ..core import planner
 from ..core import prices
+from .theme import icon
 
 GOLD, GREEN, BLUE = QColor(232, 184, 70), QColor(95, 200, 110), QColor(90, 170, 255)
 LONG_SIDE = 3200        # pixels of the drawing; enough to zoom in on a building
@@ -118,19 +119,20 @@ class Marker(QGraphicsItem):
         super().__init__()
         self.kind, self.text, self.strong = kind, text, strong
         self.done = False       # a stop where everything is finished
+        self.closed = False     # an exit that is not on your list
         self.setPos(at)
         self.setFlag(QGraphicsItem.ItemIgnoresTransformations)
-        self.setZValue({"label": 1, "exit": 3, "stop": 5, "start": 6}[kind] + strong)
+        self.setZValue({"label": 1, "exit": 3, "spawn": 4, "stop": 5, "start": 6}[kind] + strong)
         self.setToolTip(tip)
         self.font = QFont("Bahnschrift")
-        self.font.setPixelSize({"stop": 14, "start": 13, "exit": 12, "label": 12}[kind])
+        self.font.setPixelSize({"stop": 14, "start": 13, "exit": 12, "label": 12, "spawn": 13}[kind])
         self.font.setBold(kind != "label")
         m = QFontMetricsF(self.font)
         self.wide = m.horizontalAdvance(text)
 
     def boundingRect(self):
-        if self.kind == "stop":
-            return QRectF(-20, -20, 40, 40)
+        if self.kind in ("stop", "spawn"):
+            return QRectF(-20, -20, 40, 40) if self.kind == "stop" else QRectF(-11, -11, 22, 22)
         if self.kind == "label":
             return QRectF(-self.wide / 2 - 4, -10, self.wide + 8, 20)
         return QRectF(-10, -11, self.wide + 28, 22)
@@ -143,6 +145,11 @@ class Marker(QGraphicsItem):
             path.addText(-self.wide / 2, 5, self.font, self.text)
             p.strokePath(path, QPen(QColor(0, 0, 0, 190), 3))
             p.fillPath(path, QColor(235, 235, 230))
+        elif self.kind == "spawn":
+            p.setPen(QPen(Qt.black, 1.5))
+            p.setBrush(BLUE)
+            p.drawEllipse(QPointF(0, 0), 9, 9)
+            p.drawText(QRectF(-10, -10, 20, 20), Qt.AlignCenter, "?")
         elif self.kind == "stop":
             p.setPen(QPen(Qt.black, 2))
             p.setBrush(QColor(120, 125, 120) if self.done else GOLD)
@@ -154,10 +161,15 @@ class Marker(QGraphicsItem):
                 p.drawEllipse(QPointF(0, 0), 13, 13)
             p.drawText(QRectF(-14, -14, 28, 28), Qt.AlignCenter, "✓" if self.done else self.text)
         else:
-            color = BLUE if self.kind == "start" else GREEN
+            color = BLUE if self.kind == "start" else QColor(120, 125, 120) if self.closed else GREEN
             p.setPen(QPen(Qt.black, 1.5))
             p.setBrush(color)
-            p.drawEllipse(QPointF(0, 0), 6, 6)
+            if self.kind == "exit":
+                p.setOpacity(0.45 if self.closed else 1)
+                icon("to_map" if self.text.startswith("Transit to ") else "exit").paint(p, -10, -10, 19, 19)
+                p.setOpacity(1)
+            else:
+                p.drawEllipse(QPointF(0, 0), 6, 6)
             back = QRectF(9, -9, self.wide + 8, 18)
             p.setPen(Qt.NoPen)
             p.setBrush(color if self.strong else QColor(15, 20, 15, 190))
@@ -188,6 +200,7 @@ class MapView(QGraphicsView):
         self.setMinimumSize(500, 400)
         self.slug, self.drawing, self.fitted, self.pressed = None, None, True, None
         self.base, self.marks, self.todo = None, [], None
+        self.transits = True        # whether a route may end at a transit
         self.note = QLabel(self)
         self.note.setAlignment(Qt.AlignCenter)
         self.note.setStyleSheet("color: #ddd; font-size: 16px; background: transparent")
@@ -239,9 +252,11 @@ class MapView(QGraphicsView):
         if self.todo:
             self.show_plan(*self.todo)
 
-    def show_plan(self, plan, exits, start, chosen=0, done=()):
-        """start: (x, z) or None. chosen: number of the stop on the card. done: finished goals"""
-        self.todo = plan, exits, start, chosen, done
+    def show_plan(self, plan, exits, start, chosen=0, done=(), have=None, spawns=()):
+        """start: (x, z) or None. chosen: number of the stop on the card. done: finished goals
+        have: names of the exits that are open to you, or None if not known
+        spawns: places to choose your start from; there is no route line until you did"""
+        self.todo = plan, exits, start, chosen, done, have, spawns
         if not self.drawing:
             return
         for m in self.marks:
@@ -251,7 +266,7 @@ class MapView(QGraphicsView):
         line = ([self.drawing.pixel(*start)] if start else []) + [at(s.spot) for s in plan.stops]
         if plan.end and line:
             line.append(at(plan.end[1]))
-        if len(line) > 1:
+        if len(line) > 1 and not spawns:
             path = QPainterPath(line[0])
             for p in line[1:]:
                 path.lineTo(p)
@@ -261,12 +276,22 @@ class MapView(QGraphicsView):
                 item = self.scene().addPath(path, pen)
                 item.setZValue(2)
                 self.marks.append(item)
-        new = [Marker("exit", name, at(spot), "Click to end the route here", bool(plan.end and plan.end[0] == name))
+        new = [Marker("exit", name, at(spot), f"Click to go on to {name[11:]} in the same raid"
+                      if name.startswith("Transit to ") else "Click to end the route here", bool(plan.end and plan.end[0] == name and not spawns))
                for name, spot in exits]
         new += [Marker("stop", str(n), at(s.spot), "\n".join(f"{q}: {t}" + (f" [{f}]" if f else "")
                                                              for q, t, f, _ in s.tasks), n == chosen)
                 for n, s in enumerate(plan.stops, 1)]
+        new += [Marker("spawn", "", at(s), "Did you spawn here? Click it") for s in spawns]
         for m in new:
+            if m.kind == "spawn":
+                m.setCursor(Qt.PointingHandCursor)
+            if m.kind == "exit" and have and m.text not in have and not m.text.startswith("Transit to "):
+                m.closed = True
+                m.setToolTip("Not on your list of extracts")
+            if m.kind == "exit" and m.text.startswith("Transit to ") and not self.transits and not (
+                    plan.end and plan.end[0] == m.text):
+                m.closed = True
             if m.kind == "stop":
                 m.done = all(t[3] in done for t in plan.stops[int(m.text) - 1].tasks)
                 m.setCursor(Qt.PointingHandCursor)
@@ -276,6 +301,14 @@ class MapView(QGraphicsView):
             self.scene().addItem(m)
         self.marks += new
         self.thin_out()
+
+    def covers(self, x, z):
+        """Whether this place is on the drawing. True as long as there is none."""
+        if not self.base:
+            return True
+        r = self.base.boundingRect()
+        return r.adjusted(-r.width() * .1, -r.height() * .1, r.width() * .1, r.height() * .1).contains(
+            self.drawing.pixel(x, z))
 
     def go_to(self, spot):
         if self.drawing:
@@ -328,6 +361,8 @@ class MapView(QGraphicsView):
             hit = next((i for i in self.items(at) if isinstance(i, Marker) and i.kind != "label"), None)
             if hit is None:
                 self.start_picked.emit(self.drawing.game(self.mapToScene(at)))
+            elif hit.kind == "spawn":
+                self.start_picked.emit(self.drawing.game(hit.pos()))
             elif hit.kind == "exit":
                 self.exit_picked.emit(hit.text)
             elif hit.kind == "stop":

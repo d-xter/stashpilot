@@ -45,13 +45,15 @@ class RaidList(QWidget):
         self.tree.itemExpanded.connect(lambda i: self.folded.__setitem__(i.data(0, Qt.UserRole + 1), False))
         self.tree.setExpandsOnDoubleClick(False)
 
-    def fill(self, place, quests, off):
+    def fill(self, place, quests, off, to=""):
+        """to: map you go on to by transit"""
         self.place = place
         at = self.tree.verticalScrollBar().value()
         self.tree.blockSignals(True)
         self.tree.clear()
         for name, part in ((f"On {place}", [q for q in quests if place in q.maps]),
-                           ("On any map", [q for q in quests if place not in q.maps])):
+                           (f"Then on {to}", [q for q in quests if place not in q.maps and to in q.maps]),
+                           ("On any map", [q for q in quests if place not in q.maps and to not in q.maps])):
             if not part:
                 continue
             group = QTreeWidgetItem(self.tree, [name])
@@ -103,7 +105,7 @@ class StepCard(QFrame):
     def __init__(self, parent):
         super().__init__(parent)
         self.setObjectName("card")
-        self.setStyleSheet("#card {background: rgba(18, 20, 22, 240); border: 2px solid #c7a14a; border-radius: 10px}"
+        self.setStyleSheet("#card {background: rgba(18, 20, 22, 240); border: 2px solid #f2b91e; border-radius: 10px}"
                            "QLabel, QCheckBox {color: #eee; background: transparent; font-size: 14px}"
                            "QScrollArea, #tasks {background: transparent; border: 0}" + BUTTON)
         self.back, self.next = QPushButton("◀"), QPushButton("▶")

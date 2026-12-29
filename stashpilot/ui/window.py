@@ -1,5 +1,6 @@
-"""The StashPilot window: stash screenshots, and the pages for maps, deals and quests."""
+"""The StashPilot window: the home screen, stash screenshots, and the pages for maps, deals and quests."""
 import copy
+import ctypes
 import html
 import json
 import sys
@@ -8,39 +9,38 @@ import time
 
 import cv2
 import numpy as np
-from PySide6.QtCore import QPoint, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QImage, QKeySequence, QPainter, QPen, QPixmap, QShortcut
+from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QFont, QImage, QKeySequence, QPainter, QPixmap, QShortcut
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QFileDialog, QFrame, QGraphicsScene,
                                QGraphicsView, QHBoxLayout,
-                               QLabel, QMainWindow, QMenu, QProgressBar, QPushButton, QSlider,
+                               QLabel, QMainWindow, QProgressBar, QPushButton, QSlider,
                                QSpinBox, QSplitter, QStackedWidget, QTableWidget, QTableWidgetItem, QVBoxLayout,
                                QWidget)
 
 from ..core import scan
-from ..paths import ASSETS, ROOT
+from ..paths import ROOT
+from . import theme
 from .flips_page import FlipsPage
 from .guide_page import GuidePage
+from .home_page import SECTIONS, VIEWS, HomePage, section_of
 from ..core.keys import KeyGuide
 from .maps_page import MapsPage
 from ..core.prices import MODES, TTL, Market, age, downloaded
 
 SETTINGS = ROOT / "settings.json"
-DEFAULTS = {"mode": "PvP", "threshold": 10000, "level": 79, "skip_wishlist": True, "dogtags": True, "view": "trader",
+DEFAULTS = {"mode": "PvP", "threshold": 10000, "level": 79, "skip_wishlist": True, "dogtags": True, "view": "home", "last": {},
             "keep": [], "ammo_damage": 0, "ammo_pen": 40, "ammo_both": True, "ammo_flesh": False,
-            "quests_open": True, "quests_only_mine": False,
-            "quests_active": {}, "quests_steps": {}, "quests_done": {}, "quests_off": {}, "raid": None,
+            "quests_open": True, "quests_show": "open",
+            "quests_active": {}, "quests_steps": {}, "quests_done": {}, "quests_off": {}, "raid": None, "shots_folder": "", "use_transits": False,
             "quests_synced": {}, "logs_folder": "",
             "flip_least": 2000, "flip_hours": "6 hours", "flip_earlier": True, "flip_worn": False,
             "guide_focus": "Balanced", "guide_goal": {}, "guide_raids": 5, "guide_most": 8, "guide_pace": "Normal",
             "guide_scavs": 6, "guide_pmcs": 3, "guide_keys": 500_000, "guide_avoid": [],
             "guide_pins": {}, "guide_counts": {}, "guide_have": {}}
-MAIN = 5                       # this many views get a tab, the ones after them are in the + menu
-PAGES = ("maps", "flips", "guide")     # views that do not show the screenshot
+PAGES = ("home", "maps", "flips", "guide")     # views that do not show the screenshot
 LABELS = {"trader": "Sell to trader", "noprice": "No flea price", "later": "Keep for flea", "flea": "Flea", "none": "Can't sell", "keep": "Keep",
           "gun": "Check gun", "key": "Key", "unknown": "Check"}
 ORDER = list(LABELS)
-VIEWS = {"trader": "Sell to traders", "flea": "Sell on flea", "ammo": "Ammo", "keys": "Keys",
-         "maps": "Maps", "flips": "Flea deals", "guide": "Quest Guide"}
 HEADERS = ["Item", "Do", "Trader", "Flea price", "After fee", "Extra on flea", "Note"]
 AMMO_HEADERS = ["Ammo", "Do", "Trader pays", "Stacks", "Rounds", "Damage", "Pen.", "Note"]
 KEY_HEADERS = ["Key", "Map", "Use", "Quests", "Opens", "Behind the lock", "Flea price"]
@@ -69,7 +69,7 @@ class ImageView(QGraphicsView):
         self.panel = QFrame(self)       # "please wait" / error box on top of the picture
         self.panel.setObjectName("panel")
         self.panel.setStyleSheet(
-            "#panel {background: rgba(20, 20, 20, 235); border: 2px solid #c7a14a;"
+            "#panel {background: rgba(20, 20, 20, 235); border: 2px solid #f2b91e;"
             " border-radius: 10px} QLabel {color: white; background: transparent}")
         self.title = QLabel(alignment=Qt.AlignCenter)
         self.title.setStyleSheet("font-size: 20px; font-weight: bold")
@@ -78,7 +78,7 @@ class ImageView(QGraphicsView):
         self.bar = QProgressBar(maximum=0, textVisible=False)       # 0 = keeps moving
         self.bar.setFixedHeight(10)
         self.bar.setStyleSheet("QProgressBar {background: #3a3a3a; border: 0; border-radius: 5px}"
-                               "QProgressBar::chunk {background: #c7a14a; border-radius: 5px}")
+                               "QProgressBar::chunk {background: #f2b91e; border-radius: 5px}")
         box = QVBoxLayout(self.panel)
         box.setContentsMargins(24, 20, 24, 20)
         box.setSpacing(12)
@@ -145,49 +145,6 @@ class ImageView(QGraphicsView):
         self.place_panel()
 
 
-class PlusButton(QPushButton):
-    """The gold + button; opens the menu with the extra features."""
-
-    def __init__(self):
-        super().__init__()
-        self.picture = QPixmap(str(ASSETS / "plus.png"))
-        self.active = False             # one of the extra features is open
-        self.setFixedSize(QSize(54, 34))
-        self.setCursor(Qt.PointingHandCursor)
-        self.setToolTip("More features")
-        self.setAccessibleName("More features")
-        self.menu = QMenu(self)
-        self.menu.setStyleSheet("QMenu {background: #2b2b2b; color: #eee; border: 1px solid #c7a14a; font-size: 15px}"
-                                "QMenu::item {padding: 8px 28px} QMenu::item:selected {background: #c7a14a; color: black}")
-        self.clicked.connect(self.open_menu)
-
-    def open_menu(self):
-        size = self.menu.sizeHint()     # its right edge lines up with the button
-        self.menu.popup(self.mapToGlobal(QPoint(self.width() - size.width(), self.height() + 3)))
-
-    def set_active(self, on):
-        self.active = on
-        self.update()
-
-    def paintEvent(self, _):
-        p = QPainter(self)
-        p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
-        area = self.rect().adjusted(3, 2, -3, -2)
-        if self.isDown():
-            area.translate(0, 1)
-        if self.picture.isNull():       # the picture file is gone
-            p.setBrush(QColor(235, 180, 70))
-            p.setPen(Qt.NoPen)
-            p.drawRoundedRect(area, 5, 5)
-            p.setPen(Qt.black)
-            p.drawText(area, Qt.AlignCenter, "+")
-        else:
-            p.drawPixmap(area, self.picture)
-        p.setBrush(QColor(255, 255, 255, 45) if self.underMouse() and not self.isDown() else Qt.NoBrush)
-        p.setPen(QPen(Qt.white, 2) if self.active or self.hasFocus() else Qt.NoPen)
-        p.drawRoundedRect(area, 5, 5)
-
-
 class Window(QMainWindow):
     scanned = Signal(int, object, object, str)      # job, image, results, error
     status = Signal(str)
@@ -203,8 +160,13 @@ class Window(QMainWindow):
             self.cfg = {**copy.deepcopy(DEFAULTS), **json.loads(SETTINGS.read_text("utf8"))}
         except (OSError, ValueError):
             self.cfg = copy.deepcopy(DEFAULTS)
-        if self.cfg["view"] not in VIEWS:
-            self.cfg["view"] = "trader"
+        last = {key: v for key, v in self.cfg["last"].items() if section_of(v) == key}     # section -> last view
+        if self.cfg["view"] in VIEWS:           # closed there
+            last[section_of(self.cfg["view"])] = self.cfg["view"]
+        self.cfg.update(view="home", last=last)
+        self.scan_view = last.get("stash", "trader")    # the one to show a new screenshot in
+        if self.scan_view in PAGES:
+            self.scan_view = "trader"
         if self.cfg["mode"] not in MODES:
             self.cfg["mode"] = "PvP"
         self.img = self.pic = None
@@ -223,47 +185,26 @@ class Window(QMainWindow):
                               checked=self.cfg["skip_wishlist"])
         self.tags = QCheckBox("Dogtags", checked=self.cfg["dogtags"])
         self.tags.setToolTip("Turn off to leave dogtags out of the result")
-        bar = QHBoxLayout()
+        self.scan_bar = QWidget()               # only for the views that show the screenshot
+        bar = QHBoxLayout(self.scan_bar)
+        bar.setContentsMargins(0, 0, 0, 0)
         for text, fn in (("Paste (Ctrl+V)", self.paste), ("Open…", self.open),
                          ("Copy result", self.copy), ("Save result…", self.save)):
-            b = QPushButton(text)
+            b = theme.deck(QPushButton(text), text.split()[0].strip("…").lower())
             b.clicked.connect(fn)
             bar.addWidget(b)
-        for label, w in (("  Prices:", self.mode), ("  Flea must earn extra:", self.threshold),
-                         ("  My level:", self.level)):
-            bar.addWidget(QLabel(label))
+        bar.addSpacing(14)
+        for w in (theme.picture("earn"), QLabel("Flea must earn extra:"), self.threshold):
             bar.addWidget(w)
-        bar.addWidget(self.wish)
-        bar.addWidget(self.tags)
+        for w, name in ((self.wish, "wishlist"), (self.tags, "dogtags")):
+            bar.addSpacing(14)
+            bar.addWidget(theme.deck(w, name))
         bar.addStretch()
-        self.plus = PlusButton()
-        bar.addWidget(self.plus)
 
         self.view = ImageView()
         area = QWidget()
         left = QVBoxLayout(area)
         left.setContentsMargins(0, 0, 0, 0)
-        switch = QHBoxLayout()
-        switch.setSpacing(0)
-        self.views = QButtonGroup(self)         # exactly one of them is on
-        for n, (key, text) in enumerate(VIEWS.items()):
-            b = QPushButton(text, self, checkable=True, checked=self.cfg["view"] == key)
-            b.setMinimumHeight(34)
-            b.setStyleSheet("QPushButton {font-size: 15px; font-weight: bold; padding: 4px;"
-                            " background: #333; color: #aaa; border: 1px solid #555}"
-                            "QPushButton:checked {background: #c7a14a; color: black}")
-            self.views.addButton(b, n)
-            if n < MAIN:
-                switch.addWidget(b)
-            else:                       # chosen from the menu instead
-                b.hide()
-                action = self.plus.menu.addAction(text, b.click)
-                action.setCheckable(True)
-                b.toggled.connect(action.setChecked)
-                action.triggered.connect(lambda _, a=action: a.setChecked(True))    # also when it was open already
-                b.toggled.connect(lambda: self.plus.set_active(self.views.checkedId() >= MAIN))
-                action.setChecked(b.isChecked())
-        self.plus.set_active(self.views.checkedId() >= MAIN)
         self.ammo_bar = QWidget()
         sliders = QHBoxLayout(self.ammo_bar)
         sliders.setContentsMargins(4, 2, 4, 2)
@@ -280,7 +221,6 @@ class Window(QMainWindow):
         self.flesh.setToolTip("Also keep the round with the highest flesh damage in its calibre,\n"
                               "even if it does not reach the sliders")
         sliders.addWidget(self.flesh)
-        self.ammo_bar.setVisible(self.cfg["view"] == "ammo")
         left.addWidget(self.ammo_bar)
         left.addWidget(self.view, 1)
         zoom = QHBoxLayout()
@@ -296,7 +236,7 @@ class Window(QMainWindow):
         self.table = QTableWidget(0, 7)
         self.table.setEditTriggers(QTableWidget.NoEditTriggers)
         self.table.setSelectionBehavior(QTableWidget.SelectRows)
-        self.set_columns(self.cfg["view"])
+        self.set_columns(self.scan_view)
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.verticalHeader().hide()
         self.table.setToolTip("Double-click an item to always keep it, or to undo that")
@@ -323,9 +263,14 @@ class Window(QMainWindow):
         self.clock.start()
         self.show_age()
         root = QWidget()
-        lay = QVBoxLayout(root)
-        lay.addLayout(bar)
-        lay.addLayout(switch)
+        outer = QVBoxLayout(root)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        outer.addWidget(self.header())
+        self.inside = QWidget()
+        lay = QVBoxLayout(self.inside)
+        lay.addWidget(self.scan_bar)
+        outer.addWidget(self.inside, 1)
         self.maps = MapsPage(self.status.emit, self.cfg, self.save_settings,
                              lambda: {r.item.id for r in self.results or [] if r.item}, self.level.value)
         self.flips = FlipsPage(self.status.emit, self.cfg, self.level.value)
@@ -335,21 +280,27 @@ class Window(QMainWindow):
                                  self.maps.owned, self.level.value)
         self.planner.wanted.connect(self.open_raid)
         self.planner.quests_wanted.connect(lambda: self.go_to_maps(None))
-        self.pages = QStackedWidget()       # screenshot and list | maps | flea deals | quest guide
+        self.home = HomePage()
+        self.home.opened.connect(self.open_section)
+        self.home.picked.connect(self.go)
+        self.maps.grid.got_image.connect(self.home.cards["quests"].set_picture)
+        self.pages = QStackedWidget()       # screenshot and list | maps | flea deals | quest guide | home
         self.pages.addWidget(split)
         self.pages.addWidget(self.maps)
         self.pages.addWidget(self.flips)
         self.pages.addWidget(self.planner)
+        self.pages.addWidget(self.home)
         lay.addWidget(self.pages, 1)
         self.setCentralWidget(root)
 
         QShortcut(QKeySequence.Paste, self, self.paste)
+        QShortcut(QKeySequence("Alt+Home"), self, lambda: self.go("home"))
         self.mode.currentTextChanged.connect(self.mode_changed)
         self.threshold.valueChanged.connect(self.refresh)
         self.level.valueChanged.connect(self.refresh)
         self.wish.toggled.connect(self.refresh)
         self.tags.toggled.connect(self.refresh)
-        self.views.idClicked.connect(self.refresh)
+        self.views.idClicked.connect(lambda n: self.go(list(VIEWS)[n]))
         self.both.currentIndexChanged.connect(self.refresh)
         self.flesh.toggled.connect(self.refresh)
         self.later = QTimer(self, singleShot=True, interval=40)     # keeps dragging smooth
@@ -361,8 +312,82 @@ class Window(QMainWindow):
         self.guided.connect(self.on_guided)
         self.status.connect(self.statusBar().showMessage)
         self.status.connect(self.view.step.setText)
-        self.scan_view = self.cfg["view"] if self.cfg["view"] not in PAGES else "trader"
+        self.arrange()
         self.show_page()
+
+    # ---- getting around
+    def header(self):
+        """The bar on top: home, the tools of the opened section, and what counts for all of them."""
+        top = QFrame(objectName="header")
+        top.setStyleSheet(theme.HEADER)
+        row = QHBoxLayout(top)
+        row.setContentsMargins(10, 0, 14, 0)
+        row.setSpacing(2)
+        self.to_home = theme.deck(QPushButton("Home"), "home")
+        self.to_home.setToolTip("Back to the home screen (Alt+Home)")
+        self.to_home.setFont(theme.font(15, QFont.DemiBold))
+        self.to_home.setCursor(Qt.PointingHandCursor)
+        self.to_home.clicked.connect(lambda: self.go("home"))
+        self.name = QLabel(objectName="name")
+        self.name.setFont(theme.font(21, QFont.Bold, 2.5))
+        self.name.setContentsMargins(8, 0, 18, 0)
+        self.logo = theme.picture("logo", 32)
+        self.logo.setContentsMargins(6, 0, 4, 0)
+        row.addWidget(self.logo)
+        row.addWidget(self.to_home)
+        row.addWidget(self.name)
+        self.views = QButtonGroup(self)         # one tab for each view
+        for n, (view, text) in enumerate(VIEWS.items()):
+            b = theme.deck(QPushButton(text, checkable=True), view)
+            b.setFont(theme.font(15, QFont.DemiBold))
+            b.setCursor(Qt.PointingHandCursor)
+            self.views.addButton(b, n)
+            row.addWidget(b)
+        row.addStretch()
+        for label, w in (("Mode ", self.mode), ("   My level ", self.level)):
+            row.addWidget(QLabel(label))
+            row.addWidget(w)
+        self.mode.setToolTip("Prices and quest progress are kept apart for each of these")
+        top.setFixedHeight(52)
+        return top
+
+    def arrange(self):
+        """Shows the tabs and settings that belong to the current view."""
+        view = self.cfg["view"]
+        section = section_of(view)
+        self.to_home.setVisible(section is not None)
+        self.logo.setVisible(section is None)
+        self.name.setText((SECTIONS[section].name if section else "StashPilot").upper())
+        for b, key in zip(self.views.buttons(), VIEWS):
+            b.setVisible(section_of(key) == section)
+            if key == view:
+                b.setChecked(True)
+        self.scan_bar.setVisible(view not in PAGES)
+        edge = 0 if view == "home" else 9
+        self.inside.layout().setContentsMargins(edge, edge, edge, 0 if view == "home" else 4)
+
+    def go(self, view):
+        """Opens a view, or "home"."""
+        section = section_of(view)
+        if section != section_of(self.cfg["view"]):
+            self.statusBar().clearMessage()     # it was about the other section
+        if section:
+            self.cfg["last"][section] = view
+        self.cfg["view"] = view
+        self.arrange()
+        self.refresh()
+
+    def open_section(self, section):
+        """Goes on where you were in it."""
+        raid = section == "quests" and self.cfg["raid"]
+        self.go("maps" if raid else self.cfg["last"].get(section) or next(iter(SECTIONS[section].tools)))
+
+    def show_home(self):
+        self.pages.setCurrentWidget(self.home)
+        mode = self.mode.currentText()
+        self.maps.grid.load(MODES[mode])        # for the picture on the card
+        self.home.show_state(mode, None if self.results is None else len(self.results),
+                             len(self.cfg["quests_active"].get(MODES[mode], [])), self.cfg["raid"])
 
     def set_columns(self, view):
         self.columns = view
@@ -395,9 +420,13 @@ class Window(QMainWindow):
             q = QImage(QApplication.clipboard().image()).convertToFormat(QImage.Format_RGB888)
             a = np.frombuffer(q.constBits(), np.uint8).reshape(q.height(), q.bytesPerLine())
             a = a[:, :q.width() * 3].reshape(q.height(), q.width(), 3)
-            self.start(cv2.cvtColor(a, cv2.COLOR_RGB2BGR))
+            img = cv2.cvtColor(a, cv2.COLOR_RGB2BGR)
+            if self.for_raid():
+                self.maps.read_shots([img])
+            else:
+                self.start(img)
         elif md.hasUrls() and md.urls()[0].isLocalFile():
-            self.load(md.urls()[0].toLocalFile())
+            self.take(md.urls())
         else:
             self.status.emit("There is no image on the clipboard.")
 
@@ -418,7 +447,19 @@ class Window(QMainWindow):
             e.acceptProposedAction()
 
     def dropEvent(self, e):
-        self.load(e.mimeData().urls()[0].toLocalFile())
+        self.take(e.mimeData().urls())
+
+    def for_raid(self):
+        """Whether a picture is meant for the raid on the opened map, not for the stash."""
+        return self.cfg["view"] == "maps" and self.maps.takes_shots()
+
+    def take(self, urls):
+        """Files that were dropped or pasted"""
+        paths = [u.toLocalFile() for u in urls if u.isLocalFile()]
+        if paths and self.for_raid():
+            self.maps.read_shots(paths)
+        elif paths:
+            self.load(paths[0])
 
     # ---- scanning
     def start(self, img, show=True):
@@ -431,7 +472,7 @@ class Window(QMainWindow):
             rgb.tobytes(), rgb.shape[1], rgb.shape[0], rgb.shape[1] * 3, QImage.Format_RGB888)))
         self.view.show_panel("Scanning, please wait…", "")
         if show and self.cfg["view"] in PAGES:     # go where the result will appear
-            self.views.button(list(VIEWS).index(self.scan_view)).click()
+            self.go(self.scan_view)
         self.status.emit("Loading prices…")
         threading.Thread(target=self.work, daemon=True,
                          args=(self.job, img, MODES[self.mode.currentText()])).start()
@@ -527,7 +568,6 @@ class Window(QMainWindow):
         self.cfg.update(mode=self.mode.currentText(), threshold=self.threshold.value(),
                         level=self.level.value(), skip_wishlist=self.wish.isChecked(),
                         dogtags=self.tags.isChecked(),
-                        view=list(VIEWS)[self.views.checkedId()],
                         ammo_damage=self.damage.value(), ammo_pen=self.pen.value(),
                         ammo_both=self.both.currentIndex() == 0,
                         ammo_flesh=self.flesh.isChecked())
@@ -644,7 +684,9 @@ class Window(QMainWindow):
     def show_page(self):
         """Shows a view that is not about the screenshot. -> whether the current one is"""
         view = self.cfg["view"]
-        if view == "maps":
+        if view == "home":
+            self.show_home()
+        elif view == "maps":
             self.show_maps()
         elif view == "flips":
             self.show_flips()
@@ -677,7 +719,7 @@ class Window(QMainWindow):
         self.fresh_prices(mode, got)
 
     def go_to_maps(self, place):
-        self.views.button(list(VIEWS).index("maps")).click()
+        self.go("maps")
         self.maps.open(place)
 
     def open_raid(self, place, quests):
@@ -685,6 +727,10 @@ class Window(QMainWindow):
         self.go_to_maps(place)
         self.maps.set_off([q.id for q in self.maps.quests.here()
                            if q.id in self.maps.quests.active() and q.id not in quests])
+        book = self.maps.quests.book
+        way = book and next(iter(book.ways(place, set(quests), self.maps.finished())), None)
+        if way:                         # a quest of this raid goes on to another map
+            self.maps.set_trip(way[1])
         self.maps.refresh()
 
     def show_maps(self):
@@ -790,7 +836,10 @@ class Window(QMainWindow):
 
 
 def main():
+    if sys.platform == "win32":        # its own icon on the taskbar instead of the one of Python
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("StashPilot")
     app = QApplication(sys.argv)
+    theme.apply(app)
     w = Window()
     w.show()
     sys.exit(app.exec())

@@ -4,14 +4,21 @@ import threading
 
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QBrush, QColor, QDesktopServices
-from PySide6.QtWidgets import (QCheckBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QPushButton, QTextBrowser,
+from PySide6.QtWidgets import (QComboBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QPushButton, QTextBrowser,
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from ..core.planner import QuestBook
 from ..core.wikiquests import norm
 from .quest_sync import QuestSync
+from .theme import deck, icon
 
 GRAY = QColor(125, 125, 125)
+MINE, NEW, DONE = "mine", "new", "done"     # where a quest stands
+SHOW = {"open": ("Show uncompleted", {MINE, NEW}, "Your quests and the ones you have not started"),
+        "mine": ("Show only mine", {MINE}, "The quests you ticked"),
+        "new": ("Show not started", {NEW}, "Quests that are neither ticked nor completed"),
+        "done": ("Show completed", {DONE}, "Quests you finished"),
+        "all": ("Show all", {MINE, NEW, DONE}, "Every quest, completed ones are crossed out")}
 
 
 class QuestPanel(QWidget):
@@ -27,10 +34,17 @@ class QuestPanel(QWidget):
         self.title = QLabel(wordWrap=True)
         self.search = QLineEdit(placeholderText="Search quest, trader or objective",
                                 clearButtonEnabled=True)
-        self.mine = QCheckBox("Only mine", checked=cfg["quests_only_mine"])
-        self.mine.setToolTip("Show only the quests you ticked")
+        self.search.addAction(icon("search"), QLineEdit.LeadingPosition)
+        if cfg.pop("quests_only_mine", False):      # the checkbox that this menu replaced
+            cfg["quests_show"] = "mine"
+        self.show_only = QComboBox()
+        for key, (text, _, tip) in SHOW.items():
+            self.show_only.addItem(text, key)
+            self.show_only.setItemData(self.show_only.count() - 1, tip, Qt.ToolTipRole)
+        self.show_only.setCurrentIndex(max(0, self.show_only.findData(cfg["quests_show"])))
+        self.show_only.setToolTip("Which quests are in the list")
         self.syncer = QuestSync(self)
-        self.sync = QPushButton("Sync quests")
+        self.sync = deck(QPushButton("Sync quests"), "sync")
         self.sync.setToolTip("Gets started and completed quests from the game's own log files.\n"
                              "You see what changes before anything is saved.")
         self.sync.clicked.connect(lambda: self.syncer.start(self.window()))
@@ -48,7 +62,7 @@ class QuestPanel(QWidget):
         box.addWidget(self.title)
         row = QHBoxLayout()
         row.addWidget(self.search, 1)
-        row.addWidget(self.mine)
+        row.addWidget(self.show_only)
         row.addWidget(self.sync)
         box.addLayout(row)
         box.addWidget(self.tree, 1)
@@ -59,7 +73,7 @@ class QuestPanel(QWidget):
         self.search.textChanged.connect(lambda: self.later.start())
         self.tree.itemExpanded.connect(self.expanded)
         self.tree.itemCollapsed.connect(lambda item: self.opened.discard(item.data(0, Qt.UserRole)[1]))
-        self.mine.toggled.connect(self.mine_toggled)
+        self.show_only.currentIndexChanged.connect(self.show_changed)
         self.tree.itemChanged.connect(self.ticked)
         self.got.connect(self.on_got)
 
@@ -150,6 +164,10 @@ class QuestPanel(QWidget):
         return [q for q in self.book.quests if self.place is None or self.place in q.maps
                 or not q.maps and q.id in mine]
 
+    def standing(self, quest, mine, done):
+        """A quest on your list counts as yours, also when you finished it before."""
+        return MINE if quest in mine else DONE if quest in done else NEW
+
     def fill(self):
         words = self.search.text().lower().split()
         mine = self.active()
@@ -203,18 +221,22 @@ class QuestPanel(QWidget):
             item.setForeground(0, GRAY if on else QColor(175, 175, 170))
         else:
             font.setBold(on)
-            past = not on and item.data(0, Qt.UserRole)[1] in self.saved("quests_done")
+            key = item.data(0, Qt.UserRole)[1]
+            stands = self.standing(key, {key} if on else (), self.saved("quests_done"))
+            past = stands == DONE
             font.setStrikeOut(past)
             item.setForeground(0, QColor(232, 184, 70) if on else GRAY if past else QBrush())
-            item.setHidden(self.mine.isChecked() and not on)
+            item.setHidden(stands not in SHOW[self.show_only.currentData()][1])
         item.setFont(0, font)
 
     def count(self):
         if self.book:
-            here, mine = self.here(), self.active()
+            here, mine, done = self.here(), self.active(), set(self.saved("quests_done"))
+            stands = [self.standing(q.id, mine, done) for q in here]
             self.title.setText(
                 f"<span style='font-size: 17px'><b>{'Quests on ' + self.place if self.place else 'All quests'}"
-                f"</b></span><br>You have {sum(q.id in mine for q in here)} of {len(here)}"
+                f"</b></span><br>You have {stands.count(MINE)} of {len(here)}, "
+                f"{stands.count(DONE)} completed, {stands.count(NEW)} not started"
                 + ("<br>Could not update, using saved quests" if self.book.failed else "")
                 + ("<br>Could not add the quests that only the wiki has" if self.book.wiki_failed else ""))
 
@@ -243,8 +265,8 @@ class QuestPanel(QWidget):
         self.search.setFocus()
         self.search.selectAll()
 
-    def mine_toggled(self, on):
-        self.cfg["quests_only_mine"] = on
+    def show_changed(self):
+        self.cfg["quests_show"] = self.show_only.currentData()
         self.fill()
         self.save()
 
@@ -252,6 +274,7 @@ class QuestPanel(QWidget):
 class PlanPanel(QTextBrowser):
     """What to bring and where to go, as text."""
     stop_clicked = Signal(int)
+    trip_clicked = Signal(str, str)         # "trip": plan going on to this map, "leg": look at it
 
     def __init__(self):
         super().__init__()
@@ -261,6 +284,8 @@ class PlanPanel(QTextBrowser):
     def clicked(self, url):
         if url.scheme() == "https":
             QDesktopServices.openUrl(url)       # the quest's wiki page
+        elif url.scheme() in ("trip", "leg"):
+            self.trip_clicked.emit(url.scheme(), url.path())
         else:
             self.stop_clicked.emit(int(url.fragment()))
 

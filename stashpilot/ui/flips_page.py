@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComb
 
 from ..core.prices import age
 from ..core.scan import text_on, trader_color
+from .theme import icon
 
 HOURS = {"3 hours": 3, "6 hours": 6, "24 hours": 24, "any time": 0}
 HEADERS = ["Item", "Seen", "Cheapest", "Sell to", "Trader pays", "Profit each", "Average 24 h", "Offers", "Checked", "Note"]
@@ -83,6 +84,7 @@ class FlipsPage(QWidget):
                              "and the trader then pays less than shown here.")
         self.search = QLineEdit(placeholderText="Search…", clearButtonEnabled=True)
         self.search.setMaximumWidth(220)
+        self.search.addAction(icon("search"), QLineEdit.LeadingPosition)
         bar = QHBoxLayout()
         for text, w in (("Profit at least:", self.least), ("  Price checked within:", self.hours), ("  ", self.earlier),
                         ("", self.worn)):
