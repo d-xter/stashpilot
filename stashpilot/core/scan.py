@@ -239,13 +239,19 @@ class Scanner:
         if not results:
             return results
         p = results[0].slot.pitch
-        x0, y0 = min(r.slot.x for r in results), min(r.slot.y for r in results)
-        cell, box = {}, []
+        starts, cell, box = [], {}, []      # every open container has its own grid, that starts somewhere else
         for n, r in enumerate(results):
-            c, w = round((r.slot.x - x0) / p), r.slot.w
-            t, h = round((r.slot.y - y0) / p), r.slot.h
-            box.append((c, t, w, h))
-            cell.update({(a, b): n for a in range(c, c + w) for b in range(t, t + h)})
+            for g, (x0, y0) in enumerate(starts):
+                c, t = (r.slot.x - x0) / p, (r.slot.y - y0) / p
+                if max(abs(c - round(c)), abs(t - round(t))) * p <= 2.5:
+                    c, t = round(c), round(t)
+                    break
+            else:
+                g, c, t = len(starts), 0, 0
+                starts.append((r.slot.x, r.slot.y))
+            w, h = r.slot.w, r.slot.h
+            box.append((g, c, t, w, h))
+            cell.update({(g, a, b): n for a in range(c, c + w) for b in range(t, t + h)})
         weak = {n for n, r in enumerate(results) if r.item is None or r.icon_score < 0.6}
         sizes = {d for i in self.market.items if not i.is_gun
                  for d in ((i.w, i.h), (i.h, i.w)) if i.w * i.h > 1}
@@ -253,21 +259,21 @@ class Scanner:
         for n in weak:
             if results[n].item is not None:
                 continue
-            c, t, w, h = box[n]
+            g, c, t, w, h = box[n]
             for W, H in sizes:
                 if W < w or H < h:
                     continue
                 for a in range(c + w - W, c + 1):
                     for b in range(t + h - H, t + 1):
-                        parts = {cell.get((i, j)) for i in range(a, a + W)
+                        parts = {cell.get((g, i, j)) for i in range(a, a + W)
                                  for j in range(b, b + H)}
                         if len(parts) > 1 and parts <= weak and \
-                                sum(box[k][2] * box[k][3] for k in parts) == W * H:
-                            joins[a, b, W, H] = parts
+                                sum(box[k][3] * box[k][4] for k in parts) == W * H:
+                            joins[g, a, b, W, H] = parts
         if not joins:
             return results
-        slots = [vision.Slot(round(x0 + a * p), round(y0 + b * p), W, H, p)
-                 for a, b, W, H in joins]
+        slots = [vision.Slot(round(starts[g][0] + a * p), round(starts[g][1] + b * p), W, H, p)
+                 for g, a, b, W, H in joins]
         self.reader.read(img, slots)
         cands = [self.candidates(img, s) for s in slots]
         need = {i.id: i for c in cands for _, i in c if i.id not in icons}

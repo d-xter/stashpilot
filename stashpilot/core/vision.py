@@ -232,7 +232,8 @@ def _split(img, pitch, ox, oy, box=None, above=(), others=()):
             while c + w in cols and (r, c + w) not in seen and not V[r, c + w]:
                 w += 1
             h = 1
-            while r + h in rows and not Hh[r + h, c:c + w].any() \
+            # a border runs below the whole item: a line below one of three cells is artwork, like the sticker of a car battery
+            while r + h in rows and Hh[r + h, c:c + w].mean() < 0.4 \
                     and not any((r + h, b) in seen for b in range(c, c + w)):
                 h += 1
             for a in range(r, r + h):
