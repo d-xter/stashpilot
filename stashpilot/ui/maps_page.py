@@ -1161,8 +1161,7 @@ class MapsPage(QWidget):
         book = self.quests.book
         if not book or self.place not in book.places:
             return
-        self.job += 1
-        job, place, end, have = self.job, self.place, self.end, self.exits
+        place, end, have = self.place, self.end, self.exits
         transits, to = self.transits.isChecked(), self.target()
         mine, finished = self.quests.active() - set(self.off()), self.finished()
         if to:
@@ -1198,6 +1197,8 @@ class MapsPage(QWidget):
             self.made = new
         else:
             self.made = None
+        self.job += 1           # only now: a plan that is still being made for the same things has to count
+        job = self.job
 
         def work():
             try:
