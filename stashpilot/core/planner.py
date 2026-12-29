@@ -374,6 +374,18 @@ class QuestBook:
         names = list(dict.fromkeys(self.item(i) for i in ids))
         return " or ".join(names[:3]) + (f" (or {len(names) - 3} others)" if len(names) > 3 else "")
 
+    def finished_before(self, active, done):
+        """Quests that must be finished, because you have one that comes after them."""
+        by_id = {q.id: q for q in self.quests}
+        past, todo = set(done), [i for i in {*active, *done} if i in by_id]
+        while todo:
+            for ids, states in by_id[todo.pop()].needs:
+                if len(ids) == 1 and "complete" in states and ids[0] in by_id \
+                        and ids[0] not in past and ids[0] not in active:
+                    past.add(ids[0])
+                    todo.append(ids[0])
+        return past
+
     # ---- after a raid
     def unlocked(self, completed, active, done, level):
         """What completing these quests does. active: the quests you have, done: known finished ones.

@@ -219,14 +219,7 @@ class Guide:
 
     def finished_before(self, active, done):
         """Quests that must be finished, because you have one that comes after them."""
-        past, todo = set(done), [i for i in {*active, *done} if i in self.by_id]
-        while todo:
-            for ids, states in self.by_id[todo.pop()].needs:
-                if len(ids) == 1 and "complete" in states and ids[0] in self.by_id \
-                        and ids[0] not in past and ids[0] not in active:
-                    past.add(ids[0])
-                    todo.append(ids[0])
-        return past
+        return self.book.finished_before(active, done)
 
     def path_to(self, goal, past):
         """Quests to finish for this one, first ones first, itself last."""

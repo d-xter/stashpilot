@@ -23,6 +23,7 @@ from . import theme
 from .flips_page import FlipsPage
 from .group_page import Group, GroupPage
 from .guide_page import GuidePage
+from .hideout_page import HideoutPage
 from .home_page import SECTIONS, VIEWS, HomePage, section_of
 from ..core.keys import KeyGuide
 from .maps_page import MapsPage
@@ -39,10 +40,12 @@ DEFAULTS = {"mode": "PvP", "threshold": 10000, "level": 79, "skip_wishlist": Tru
             "guide_focus": "Balanced", "guide_goal": {}, "guide_raids": 5, "guide_most": 8, "guide_pace": "Normal",
             "guide_scavs": 6, "guide_pmcs": 3, "guide_keys": 500_000, "guide_avoid": [],
             "guide_pins": {}, "guide_counts": {}, "guide_have": {},
+            "hideout": {}, "hideout_skip": {}, "mark_hideout": True, "mark_quest": True,
             "group": None, "group_name": "", "group_shared": True, "group_accept": True,
             "tour_seen": False}
-PAGES = ("home", "maps", "flips", "guide", "group")     # views that do not show the screenshot
+PAGES = ("home", "maps", "flips", "hideout", "guide", "group")     # views that do not show the screenshot
 LABELS = {"trader": "Sell to trader", "noprice": "No flea price", "later": "Keep for flea", "flea": "Flea", "none": "Can't sell", "keep": "Keep",
+          "hideout": "Needed for hideout", "quest": "Needed for quest",
           "gun": "Check gun", "key": "Key", "unknown": "Check"}
 ORDER = list(LABELS)
 HEADERS = ["Item", "Do", "Trader", "Flea price", "After fee", "Extra on flea", "Note"]
@@ -186,8 +189,8 @@ class Window(QMainWindow):
         self.threshold = QSpinBox(maximum=10_000_000, singleStep=1000, groupSeparatorShown=True,
                                   suffix=" ₽", value=self.cfg["threshold"])
         self.level = QSpinBox(minimum=1, maximum=79, value=self.cfg["level"])
-        self.wish = QCheckBox("Keep wishlisted items (blue frame)",
-                              checked=self.cfg["skip_wishlist"])
+        self.wish = QCheckBox("Keep wishlisted", checked=self.cfg["skip_wishlist"])
+        self.wish.setToolTip("Keep the items that have a blue frame in the game")
         self.tags = QCheckBox("Dogtags", checked=self.cfg["dogtags"])
         self.tags.setToolTip("Turn off to leave dogtags out of the result")
         self.scan_bar = QWidget()               # only for the views that show the screenshot
@@ -204,6 +207,18 @@ class Window(QMainWindow):
         for w, name in ((self.wish, "wishlist"), (self.tags, "dogtags")):
             bar.addSpacing(14)
             bar.addWidget(theme.deck(w, name))
+        self.marks = {}
+        bar.addSpacing(14)
+        bar.addWidget(theme.picture("hideout"))
+        bar.addWidget(QLabel("Needed for:"))
+        for kind, text in (("hideout", "Hideout"), ("quest", "Quests")):
+            b = self.marks[kind] = QCheckBox(text, checked=self.cfg["mark_" + kind])
+            b.setToolTip("Keep what your hideout still needs. Set your levels in the Hideout tab." if kind == "hideout" else
+                         "Keep what the quests you did not complete still ask for, also later ones.\n"
+                         "Sync your quests in the Quest Guide first.")
+            b.toggled.connect(self.refresh)
+            bar.addSpacing(4)
+            bar.addWidget(b)
         bar.addStretch()
 
         self.view = ImageView()
@@ -284,7 +299,7 @@ class Window(QMainWindow):
         self.planner = GuidePage(self.status.emit, self.cfg, self.save_settings, self.maps.quests,
                                  self.maps.owned, self.level.value)
         self.planner.wanted.connect(self.open_raid)
-        self.maps.quests.changed.connect(lambda: self.cfg["view"] == "keys" and self.refresh())     # loaded
+        self.maps.quests.changed.connect(lambda: self.cfg["view"] in ("trader", "flea", "keys", "hideout") and self.refresh())  # loaded
         self.planner.quests_wanted.connect(lambda: self.go_to_maps(None))
         self.group = Group(self.cfg, self.save_settings, self.maps.quests)
         self.maps.friends, self.maps.give = self.group.with_quest, self.group.give
@@ -297,6 +312,8 @@ class Window(QMainWindow):
         self.group.problem.connect(self.status)
         self.group_page = GroupPage(self.status.emit, self.cfg, self.save_settings, self.group, self.maps.quests)
         self.group_page.wanted.connect(self.open_group_raid)
+        self.hideout = HideoutPage(self.status.emit, self.cfg, self.save_settings, self.maps.quests, self.seen_items)
+        self.hideout.changed.connect(lambda: self.cfg["view"] in ("trader", "flea") and self.refresh())
         self.home = HomePage()
         self.home.opened.connect(self.open_section)
         self.home.picked.connect(self.go)
@@ -308,6 +325,7 @@ class Window(QMainWindow):
         self.pages.addWidget(self.planner)
         self.pages.addWidget(self.home)
         self.pages.addWidget(self.group_page)
+        self.pages.addWidget(self.hideout)
         lay.addWidget(self.pages, 1)
         self.setCentralWidget(root)
 
@@ -471,7 +489,7 @@ class Window(QMainWindow):
         headers, widths = {
             "ammo": (AMMO_HEADERS, (165, 85, 120, 48, 55, 80, 40)),
             "keys": (KEY_HEADERS, (150, 80, 85, 190, 120, 150, 230))}.get(
-                view, (HEADERS, (170, 90, 125, 80, 70, 85)))
+                view, (HEADERS, (170, 130, 125, 80, 70, 85)))
         self.table.setColumnCount(len(headers))
         self.table.setHorizontalHeaderLabels(headers)
         for col, width in enumerate(widths):
@@ -627,11 +645,13 @@ class Window(QMainWindow):
                 self.flips.show_market(market)
             elif self.cfg["view"] == "guide":
                 self.planner.show_market(market)
+            elif self.cfg["view"] == "hideout":
+                self.hideout.show_market(market)
             if self.scanner and self.results is not None:
                 self.scanner.set_market(market, self.results)
                 if self.cfg["view"] not in PAGES:
                     self.refresh()
-        elif self.cfg["view"] in ("flips", "guide"):
+        elif self.cfg["view"] in ("flips", "guide", "hideout"):
             self.show_page()
         self.show_age()
 
@@ -647,6 +667,7 @@ class Window(QMainWindow):
         self.cfg.update(mode=self.mode.currentText(), threshold=self.threshold.value(),
                         level=self.level.value(), skip_wishlist=self.wish.isChecked(),
                         dogtags=self.tags.isChecked(),
+                        **{"mark_" + kind: b.isChecked() for kind, b in self.marks.items()},
                         ammo_damage=self.damage.value(), ammo_pen=self.pen.value(),
                         ammo_both=self.both.currentIndex() == 0,
                         ammo_flesh=self.flesh.isChecked())
@@ -671,10 +692,14 @@ class Window(QMainWindow):
             self.show_keys()
             return
         self.view.panel.hide()
+        mode = self.scanner.market.mode
+        if not ammo:
+            self.maps.quests.load(mode)
+            self.hideout.load(mode)
         self.scanner.judge(self.img, self.results, c["threshold"], c["level"], c["keep"],
                            c["skip_wishlist"], c["dogtags"],
                            (c["ammo_damage"], c["ammo_pen"], c["ammo_both"],
-                            c["ammo_flesh"]) if ammo else None)
+                            c["ammo_flesh"]) if ammo else None, self.hideout.needed(mode))
         self.show_marked()
         t = scan.totals(self.results)
         self.total.setText("<b>Sell to traders: {:,} ₽</b><br>".format(sum(v for _, v in t.values()))
@@ -689,6 +714,10 @@ class Window(QMainWindow):
             n, net, extra = scan.flea_total(self.results)
             self.total.setText(f"<b>Sell on flea: {net:,} ₽ after fees</b><br>{n} item{'s' * (n != 1)},"
                                f" {extra:,} ₽ more than traders pay<br>Best earners first")
+        needed = [f"{n} for {what}" for kind, what in (("hideout", "your hideout"), ("quest", "quests"))
+                  if (n := sum(r.verdict == kind for r in self.results))]
+        if needed:
+            self.total.setText(self.total.text() + f"<b>Needed: {' and '.join(needed)}</b>")
         if ammo:
             kept = [r for r in self.results if r.verdict == "keep"]
             self.total.setText(self.total.text() + "<b>Keep: {} stack{}, {:,} rounds</b>".format(
@@ -743,6 +772,8 @@ class Window(QMainWindow):
                     cell.setBackground(QColor(*color))
                     cell.setForeground(QColor(*scan.text_on(color)))
                 cell.setToolTip(notes)
+                if col == 1 and r.verdict in scan.NEEDED:
+                    cell.setForeground(QColor(*scan.NEEDED[r.verdict]))
                 if r.warn and (col == len(cells) - 1 or col == 3 and not ammo):
                     cell.setForeground(QColor(224, 138, 0))
                     if col == 3:
@@ -772,6 +803,8 @@ class Window(QMainWindow):
             self.show_flips()
         elif view == "guide":
             self.show_guide()
+        elif view == "hideout":
+            self.show_hideout()
         elif view == "group":
             self.pages.setCurrentWidget(self.group_page)
             self.group_page.load(MODES[self.mode.currentText()])
@@ -810,6 +843,23 @@ class Window(QMainWindow):
         mode = MODES[self.mode.currentText()]
         got = self.prices if self.prices and self.prices.mode == mode else None
         self.planner.load(mode, got)
+        self.fresh_prices(mode, got)
+
+    def seen_items(self):
+        """How many of each item the last screenshot holds."""
+        out = {}
+        for r in self.results or []:
+            if r.item:
+                out[r.item.id] = out.get(r.item.id, 0) + r.count
+        return out
+
+    def show_hideout(self):
+        self.pages.setCurrentWidget(self.hideout)
+        mode = MODES[self.mode.currentText()]
+        got = self.prices if self.prices and self.prices.mode == mode else None
+        self.maps.quests.load(mode)
+        self.hideout.load(mode)
+        self.hideout.show_market(got)
         self.fresh_prices(mode, got)
 
     def go_to_maps(self, place):

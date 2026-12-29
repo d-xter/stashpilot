@@ -25,7 +25,8 @@ SECTIONS = {
         "flea": ("Sell on flea", "What earns more on the market"),
         "ammo": ("Ammo", "Which rounds to keep"),
         "keys": ("Keys", "What each key opens"),
-        "flips": ("Flea deals", "Buy on the flea, sell to a trader")}),
+        "flips": ("Flea deals", "Buy on the flea, sell to a trader"),
+        "hideout": ("Hideout", "What to keep for your hideout and quests")}),
     "quests": Section("Quests", "Plan your raids around the quests you have", {
         "maps": ("Maps", "Pick a map, get a route, follow the raid"),
         "guide": ("Quest Guide", "Which raids and quests to do next"),
@@ -120,7 +121,7 @@ class SectionCard(QWidget):
         box.setContentsMargins(22, 0, 22, 22)
         box.addStretch()
         self.tools = QWidget()          # as high on every card, so that the titles line up
-        self.tools.setFixedHeight(212)
+        self.tools.setFixedHeight(255)
         rows = QVBoxLayout(self.tools)
         rows.setContentsMargins(0, 0, 0, 0)
         rows.setSpacing(3)

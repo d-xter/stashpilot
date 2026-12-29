@@ -10,7 +10,7 @@ from PIL import Image, ImageDraw, ImageFont
 from rapidfuzz import fuzz
 from rapidfuzz.distance import Levenshtein
 
-from . import vision
+from . import needs, vision
 from .keys import KeyGuide, KeyInfo
 from .prices import CACHE, MODES, Item, Market, fetch, save_atomic
 
@@ -23,13 +23,14 @@ class Result:
     item: Item | None = None
     name_score: float = 0
     icon_score: float = 0
-    verdict: str = "unknown"    # trader | flea | later | noprice | none | keep | ignored | gun | unknown
+    verdict: str = "unknown"    # trader | flea | later | noprice | none | keep | hideout | quest | ignored | gun | unknown
     net: int | None = None
     note: str = ""
     warn: str = ""              # why the flea price may be wrong
     alts: list = field(default_factory=list)
     key: KeyInfo | None = None  # what the key is for, in the keys view
     guess: Item | None = None   # best match, even when it was not good enough
+    use: needs.Use | None = None    # what your hideout or a quest needs it for
     quests: list = field(default_factory=list)  # keys view: [(quest, "done", "mine", "new" or None if not known)]
 
     @property
@@ -348,12 +349,14 @@ class Scanner:
         return r
 
     def judge(self, img, results, threshold=10000, level=79, keep=(), skip_wishlist=True,
-              dogtags=True, ammo=None):
-        """ammo: (flesh damage, penetration, need both, keep best flesh) switches to judging ammo only."""
+              dogtags=True, ammo=None, needed=None):
+        """ammo: (flesh damage, penetration, need both, keep best flesh) switches to judging ammo only.
+        needed: what your hideout and quests still take, from needs.by_item"""
         if ammo:
             return self.judge_ammo(img, results, keep, skip_wishlist, *ammo)
+        shares = needs.Shares(needed or {})
         for r in results:
-            i, r.warn = r.item, ""
+            i, r.warn, r.use = r.item, "", None
             if i is None:
                 r.verdict = "unknown"
                 continue
@@ -368,8 +371,15 @@ class Scanner:
                 r.verdict, r.note = "keep", "on your keep list"
             elif skip_wishlist and vision.is_wishlisted(img, r.slot):
                 r.verdict, r.note = "keep", "wishlisted in game"
+            elif not i.is_dogtag and i.id in shares.needed and all(a.id in shares.needed for a in r.alts) \
+                    and (use := shares.take(i.id, r.count)):
+                r.use, r.verdict = use, use.kind
+                r.note = needs.summary(shares.needed[i.id], 3)
             elif i.is_dogtag:
                 r.note = "dogtag: real price rises with level"
+            elif not i.is_dogtag and any(shares.wants(a.id) for a in [i, *r.alts]) and r.alts:
+                r.verdict = "unknown"
+                r.note = "one of these is needed for your hideout or a quest: " + ", ".join(a.name for a in [i, *r.alts][:3])
             elif any(self.market.decide(a, threshold, level)[0] != r.verdict for a in r.alts):
                 r.verdict, r.note = "unknown", "lookalikes: " + ", ".join(
                     a.name for a in [i, *r.alts][:3])
@@ -379,9 +389,11 @@ class Scanner:
                 r.note = "tarkov.dev has no flea price, check flea first"
             elif i.wears:
                 r.note = "price is for full condition"
+            if i.id in shares.needed and not r.use and not r.note and not r.alts:
+                r.note = "you have enough of these for your hideout and quests"
             if r.twins and not r.note:
                 r.note = "looks the same as " + ", ".join(sorted(set(r.twins))[:2])
-            if r.verdict not in ("keep", "gun") and not i.is_dogtag:
+            if r.verdict not in ("keep", "gun", *NEEDED) and not i.is_dogtag:
                 r.warn = i.flea_warning
         return results
 
@@ -475,6 +487,7 @@ KEY_COLORS = {"loot": (90, 225, 130), "both": (80, 205, 255), "quest": (250, 225
               "unknown": (235, 235, 235), "done": (150, 150, 150)}
 COLORS = {"gun": (255, 170, 40), "unknown": (255, 170, 40),
           "noprice": (255, 170, 40)}
+NEEDED = {needs.HIDEOUT: (90, 205, 255), needs.QUEST: (225, 130, 255)}      # shown in every view of the stash
 
 
 def short_price(v):
@@ -493,16 +506,19 @@ def draw(img, results, view="trader"):
     d = ImageDraw.Draw(over)
     for r in results:
         x, y, w, h = r.slot.rect()
-        if r.verdict not in shown and r.verdict not in COLORS:
+        if r.verdict not in shown and r.verdict not in COLORS and r.verdict not in NEEDED:
             d.rectangle((x + 1, y + 1, x + w - 1, y + h - 1), fill=(0, 0, 0, 120))
             continue
         c = (trader_color(r.item.trader) if r.verdict == "trader" else
              KEY_COLORS[r.key_use] if r.verdict == "key" else
+             NEEDED[r.verdict] if r.verdict in NEEDED else
              FLEA_COLOR if r.verdict in ("flea", "keep") else COLORS[r.verdict])
         d.rectangle((x + 2, y + 2, x + w - 2, y + h - 2), outline=c + (255,), width=3)
         lines = ["?"]
         if r.verdict == "gun":
             lines = ["gun ?"]
+        elif r.verdict in NEEDED:
+            lines = ["Needed", r.verdict.title()]
         elif r.verdict == "noprice" and view == "flea":
             lines = ["Flea ?"]
         elif r.verdict == "noprice" and r.item.trader:
