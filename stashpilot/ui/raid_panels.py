@@ -45,8 +45,8 @@ class RaidList(QWidget):
         self.tree.itemExpanded.connect(lambda i: self.folded.__setitem__(i.data(0, Qt.UserRole + 1), False))
         self.tree.setExpandsOnDoubleClick(False)
 
-    def fill(self, place, quests, off, to=""):
-        """to: map you go on to by transit"""
+    def fill(self, place, quests, off, to="", friends=lambda quest: []):
+        """to: map you go on to by transit. friends: gives the names of those in your group who have a quest too"""
         self.place = place
         at = self.tree.verticalScrollBar().value()
         self.tree.blockSignals(True)
@@ -63,10 +63,11 @@ class RaidList(QWidget):
             font.setBold(True)
             group.setFont(0, font)
             for q in part:
-                item = QTreeWidgetItem(group, [q.name, q.trader])
+                also = friends(q)
+                item = QTreeWidgetItem(group, [q.name + (f"  · with {', '.join(also)}" if also else ""), q.trader])
                 item.setData(0, Qt.UserRole, q.id)
                 item.setCheckState(0, Qt.Unchecked if q.id in off else Qt.Checked)
-                item.setToolTip(0, "\n".join("• " + g.text for g in q.goals))
+                item.setToolTip(0, (f"Also in your group: {', '.join(also)}\n" if also else "") + "\n".join("• " + g.text for g in q.goals))
             group.setExpanded(not self.folded.get(name[:6], False))
         self.color()
         self.tree.blockSignals(False)

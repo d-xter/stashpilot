@@ -28,7 +28,8 @@ SECTIONS = {
         "flips": ("Flea deals", "Buy on the flea, sell to a trader")}),
     "quests": Section("Quests", "Plan your raids around the quests you have", {
         "maps": ("Maps", "Pick a map, get a route, follow the raid"),
-        "guide": ("Quest Guide", "Which raids and quests to do next")}),
+        "guide": ("Quest Guide", "Which raids and quests to do next"),
+        "group": ("Group", "The quests you and your friends share")}),
 }
 VIEWS = {view: name for s in SECTIONS.values() for view, (name, _) in s.tools.items()}
 

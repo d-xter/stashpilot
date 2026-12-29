@@ -293,6 +293,7 @@ class MapsPage(QWidget):
         self.cfg, self.save, self.owned, self.level, self.status, self.mode = cfg, save, owned, level, status, None
         self.place, self.start, self.end, self.plan, self.job, self.stop = None, None, None, None, 0, 0
         self.spawn_y, self.exits, self.fresh = 0, None, False   # exits: {name: sure} from a screenshot
+        self.friends = lambda quest: []     # names of those in your group who have a quest too
         self.trip = None                # (map, map you go on to by transit), also while you look at the second one
         self.kept, self.given, self.seek = None, [], None   # spot on the first map | last pictures | quest to show
         self.grid = MapGrid(status)
@@ -633,7 +634,7 @@ class MapsPage(QWidget):
             if to:                      # quests that are only for the next map follow the choice made there
                 later = {q.id for q in self.shown() if q.maps and self.place not in q.maps}
                 off = off - later | set(self.off(to)) & later
-            self.mine.fill(self.place, self.shown(), off, to or "")
+            self.mine.fill(self.place, self.shown(), off, to or "", self.friends)
             self.later.start()
 
     # ---- plan

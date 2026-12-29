@@ -21,6 +21,7 @@ from ..core import scan
 from ..paths import ROOT
 from . import theme
 from .flips_page import FlipsPage
+from .group_page import Group, GroupPage
 from .guide_page import GuidePage
 from .home_page import SECTIONS, VIEWS, HomePage, section_of
 from ..core.keys import KeyGuide
@@ -36,8 +37,9 @@ DEFAULTS = {"mode": "PvP", "threshold": 10000, "level": 79, "skip_wishlist": Tru
             "flip_least": 2000, "flip_hours": "6 hours", "flip_earlier": True, "flip_worn": False,
             "guide_focus": "Balanced", "guide_goal": {}, "guide_raids": 5, "guide_most": 8, "guide_pace": "Normal",
             "guide_scavs": 6, "guide_pmcs": 3, "guide_keys": 500_000, "guide_avoid": [],
-            "guide_pins": {}, "guide_counts": {}, "guide_have": {}}
-PAGES = ("home", "maps", "flips", "guide")     # views that do not show the screenshot
+            "guide_pins": {}, "guide_counts": {}, "guide_have": {},
+            "group": None, "group_name": "", "group_shared": True}
+PAGES = ("home", "maps", "flips", "guide", "group")     # views that do not show the screenshot
 LABELS = {"trader": "Sell to trader", "noprice": "No flea price", "later": "Keep for flea", "flea": "Flea", "none": "Can't sell", "keep": "Keep",
           "gun": "Check gun", "key": "Key", "unknown": "Check"}
 ORDER = list(LABELS)
@@ -282,16 +284,22 @@ class Window(QMainWindow):
         self.planner.wanted.connect(self.open_raid)
         self.maps.quests.changed.connect(lambda: self.cfg["view"] == "keys" and self.refresh())     # loaded
         self.planner.quests_wanted.connect(lambda: self.go_to_maps(None))
+        self.group = Group(self.cfg, self.save_settings, self.maps.quests)
+        self.maps.friends = self.group.with_quest
+        self.group.changed.connect(self.group_changed)
+        self.group.problem.connect(self.status)
+        self.group_page = GroupPage(self.status.emit, self.cfg, self.save_settings, self.group, self.maps.quests)
         self.home = HomePage()
         self.home.opened.connect(self.open_section)
         self.home.picked.connect(self.go)
         self.maps.grid.got_image.connect(self.home.cards["quests"].set_picture)
-        self.pages = QStackedWidget()       # screenshot and list | maps | flea deals | quest guide | home
+        self.pages = QStackedWidget()       # screenshot and list | maps | flea deals | quest guide | home | group
         self.pages.addWidget(split)
         self.pages.addWidget(self.maps)
         self.pages.addWidget(self.flips)
         self.pages.addWidget(self.planner)
         self.pages.addWidget(self.home)
+        self.pages.addWidget(self.group_page)
         lay.addWidget(self.pages, 1)
         self.setCentralWidget(root)
 
@@ -574,6 +582,7 @@ class Window(QMainWindow):
                         ammo_both=self.both.currentIndex() == 0,
                         ammo_flesh=self.flesh.isChecked())
         SETTINGS.write_text(json.dumps(self.cfg, indent=1), "utf8")
+        self.group.note()               # your friends may want to know
 
     def refresh(self):
         self.save_settings()
@@ -694,7 +703,15 @@ class Window(QMainWindow):
             self.show_flips()
         elif view == "guide":
             self.show_guide()
+        elif view == "group":
+            self.pages.setCurrentWidget(self.group_page)
+            self.group_page.load(MODES[self.mode.currentText()])
         return view in PAGES
+
+    def group_changed(self):
+        """Somebody in your group has other quests now: show that in the list beside the map."""
+        if self.cfg["view"] == "maps" and self.maps.place:
+            self.maps.refresh()
 
     def show_flips(self):
         self.pages.setCurrentIndex(2)

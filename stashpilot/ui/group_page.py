@@ -1,0 +1,479 @@
+"""The Group page: up to five players, and the quests they have together."""
+import html
+import secrets
+import threading
+import time
+
+from PySide6.QtCore import QObject, Qt, QTimer, Signal
+from PySide6.QtGui import QColor
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
+                               QMessageBox, QPushButton, QStackedWidget, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
+                               QWidget)
+
+from ..core import group
+from ..core.prices import MODES, age
+from .quest_panels import plain
+from .theme import DIM, GOLD, deck, font
+
+GREEN = QColor(110, 210, 120)
+QUIET, SLOW, MANY = 4000, 300_000, 120      # ms to wait before sending | the same after this many messages in a day
+AGAIN = 9 * 3600            # the relay forgets after 12 hours, so say everything again before that
+BUTTON = ("QPushButton {font-weight: bold; padding: 6px 16px; background: #333; color: #ccc; border: 1px solid #555;"
+          " border-radius: 5px} QPushButton:hover {background: #444} QPushButton:disabled {color: #666}")
+MAIN = ("QPushButton {font-weight: bold; padding: 8px 18px; background: #f2b91e; color: black; border-radius: 5px}"
+        "QPushButton:disabled {background: #444; color: #888}")
+ANY = "All maps"
+
+
+class Group(QObject):
+    """Keeps the group up to date: sends your quests when they change and takes in those of the others."""
+    changed = Signal()                      # members or their quests, or in and out of a group
+    problem = Signal(str)
+    received = Signal(str, object)          # code, state
+    connection = Signal(str, str)           # code, "on" | "off"
+    sent = Signal(str, object, str)         # code, what was sent, error
+
+    def __init__(self, cfg, save, quests):
+        super().__init__()
+        self.cfg, self.save, self.quests = cfg, save, quests
+        self.listener, self.online, self.last, self.busy = None, False, None, False
+        self.last_time, self.today = 0, (0, 0)      # when we sent | (day, messages sent on it)
+        self.later = QTimer(self, singleShot=True)
+        self.later.timeout.connect(self.send)
+        self.clock = QTimer(self, interval=60_000)
+        self.clock.timeout.connect(self.tick)
+        self.received.connect(self.on_received)
+        self.connection.connect(self.on_connection)
+        self.sent.connect(self.on_sent)
+        if self.now():
+            self.connect_()
+
+    def now(self):
+        """The group you are in: {code, id, joined, members: {id: state}, sent: the others heard of you}, or None"""
+        return self.cfg["group"]
+
+    def server(self):
+        return self.cfg.get("group_server") or group.SERVER
+
+    def connect_(self):
+        code = self.now()["code"]
+        self.listener = group.Listener(code, lambda s: self.received.emit(code, s),
+                                       lambda s: self.connection.emit(code, s), self.server())
+        self.clock.start()
+
+    def join(self, code):
+        self.cfg["group"] = dict(code=code, id=secrets.token_hex(8), joined=time.time(), members={})
+        self.last, self.online = None, False
+        self.save()
+        self.connect_()
+        self.changed.emit()
+
+    def leave(self, note=""):
+        g = self.now()
+        if not g:
+            return
+        self.listener.stop()
+        self.later.stop()
+        self.clock.stop()
+        if g.get("sent"):                   # the others know about you
+            bye, server = dict(self.state(), active=[], steps=[], raid="", bye=True), self.server()
+
+            def work():
+                try:
+                    group.send(g["code"], bye, server)
+                except (OSError, ValueError):
+                    pass                    # they drop you by themselves after a week
+            threading.Thread(target=work).start()       # not a daemon: also finishes when the app closes
+        self.cfg["group"], self.listener, self.last = None, None, None
+        self.save()
+        self.changed.emit()
+        if note:
+            self.problem.emit(note)
+
+    # ---- you
+    def state(self):
+        g, mode = self.now(), MODES[self.cfg["mode"]]
+        active, steps = self.cfg["quests_active"].get(mode, []), self.cfg["quests_steps"].get(mode, [])
+        book = self.quests.book
+        if book and book.mode == mode:      # finished steps of old quests do not matter to anyone
+            mine = set(active)
+            goals = {goal.id for q in book.quests if q.id in mine for goal in q.goals}
+            steps = [s for s in steps if s in goals]
+        raid = self.cfg["raid"]
+        return dict(id=g["id"], name=self.cfg["group_name"], mode=mode, active=list(active), steps=list(steps),
+                    raid=raid["place"] if raid and raid["mode"] == mode else "", joined=g["joined"], time=time.time())
+
+    @staticmethod
+    def same(a, b):
+        return a and b and all(a[k] == b[k] for k in a if k != "time")
+
+    def note(self):
+        """Call when anything of yours may have changed."""
+        if self.now() and self.online and not self.later.isActive() and not self.same(self.state(), self.last):
+            self.later.start(SLOW if self.today[0] == time.time() // 86400 and self.today[1] >= MANY else QUIET)
+
+    def send(self):
+        g = self.now()
+        if not g or not self.online or self.busy:
+            return
+        if len([m for m in self.others() if m["joined"] <= g["joined"]]) >= group.MOST:
+            self.leave(f"This group is full: it already has {group.MOST} players.")
+            return
+        state, code, server, day = self.state(), g["code"], self.server(), time.time() // 86400
+        self.busy, self.today = True, (day, (self.today[1] if self.today[0] == day else 0) + 1)
+
+        def work():
+            try:
+                group.send(code, state, server)
+                error = ""
+            except (OSError, ValueError) as e:
+                error = str(e) or repr(e)
+            try:
+                self.sent.emit(code, state, error)
+            except RuntimeError:            # the window is closed
+                pass
+        threading.Thread(target=work, daemon=True).start()
+
+    def on_sent(self, code, state, error):
+        self.busy = False
+        if not self.now() or self.now()["code"] != code:
+            return
+        if error:
+            self.problem.emit("Could not send your quests to the group, trying again later: " + error)
+            self.later.start(SLOW)
+            return
+        self.last, self.last_time = state, time.time()
+        if not self.now().get("sent"):
+            self.now()["sent"] = True
+            self.save()
+        self.note()                         # changed while it was on its way
+        self.changed.emit()
+
+    def tick(self):
+        if self.online and self.last and time.time() - self.last_time > AGAIN:
+            self.send()
+        self.changed.emit()                 # "5 min ago"
+
+    # ---- the others
+    def others(self):
+        g = self.now()
+        return [m for m in g["members"].values() if time.time() - m["time"] < group.GONE] if g else []
+
+    def members(self):
+        """Everyone who is in, you first."""
+        if not self.now():
+            return []
+        me = self.state()
+        return [me] + [m for m in group.first([me, *self.others()]) if m["id"] != me["id"]]
+
+    def with_quest(self, quest):
+        """Names of the others in your game mode who have this quest too."""
+        if not self.now():
+            return []
+        me = self.state()
+        ids = {q.id for q in self.quests.book.quests if plain(q.name) == plain(quest.name)} if self.quests.book else {quest.id}
+        return [m["name"] for m in self.members()[1:] if m["mode"] == me["mode"] and ids & set(m["active"])]
+
+    def on_received(self, code, state):
+        g = self.now()
+        if not g or g["code"] != code or state["id"] == g["id"]:
+            return
+        old = g["members"].get(state["id"])
+        if old and old["time"] >= state["time"]:
+            return
+        if state["bye"]:
+            if not old:
+                return
+            del g["members"][state["id"]]
+        else:
+            g["members"][state["id"]] = state
+        self.save()
+        self.changed.emit()
+
+    def on_connection(self, code, status):
+        if self.now() and self.now()["code"] == code:
+            self.online = status == "on"
+            if self.online and not self.last:
+                self.later.start(QUIET)     # first hear who is there already
+            self.note()
+            self.changed.emit()
+
+
+class GroupPage(QWidget):
+    def __init__(self, status, cfg, save, the_group, quests):
+        super().__init__()
+        self.status, self.cfg, self.save, self.group, self.quests = status, cfg, save, the_group, quests
+        self.stack = QStackedWidget()
+        self.stack.addWidget(self.start_page())
+        self.stack.addWidget(self.group_view())
+        box = QVBoxLayout(self)
+        box.setContentsMargins(0, 0, 0, 0)
+        box.addWidget(self.stack)
+        self.later = QTimer(self, singleShot=True, interval=60)     # many messages at once, one new list
+        self.later.timeout.connect(self.fill)
+        the_group.changed.connect(self.later.start)
+        the_group.problem.connect(self.on_problem)
+        quests.changed.connect(self.later.start)
+
+    # ---- not in a group
+    def start_page(self):
+        card = QFrame(objectName="start")
+        card.setStyleSheet("#start {background: #1a1b19; border: 1px solid #3e3f3a}")
+        card.setFixedWidth(560)
+        title = QLabel("PLAY TOGETHER")
+        title.setFont(font(28, spacing=2))
+        about = QLabel(f"See which quests you and your friends have together, for up to {group.MOST} players. One of you "
+                       "makes a group and sends the code to the others.", wordWrap=True)
+        self.name = QLineEdit(self.cfg["group_name"], maxLength=20, placeholderText="How your friends know you")
+        self.code = QLineEdit(placeholderText="Code from a friend: ABCD-EFGH-IJKL-MNOP")
+        self.make = deck(QPushButton("Make a group"), "add")
+        self.make.setStyleSheet(BUTTON)
+        self.enter = QPushButton("Join")
+        self.enter.setStyleSheet(MAIN)
+        self.note = QLabel(wordWrap=True)
+        self.note.setStyleSheet("color: #ffb04a")
+        safe = QLabel("Free and without an account. Your name, quests, game mode and the map you are in a raid on go to the "
+                      "group through the public relay ntfy.sh. They are encrypted: only people with the code can read them.",
+                      wordWrap=True)
+        safe.setStyleSheet("color: #92907f")
+        box = QVBoxLayout(card)
+        box.setContentsMargins(28, 24, 28, 24)
+        box.setSpacing(10)
+        box.addWidget(title)
+        box.addWidget(about)
+        box.addSpacing(8)
+        box.addWidget(QLabel("Your name"))
+        box.addWidget(self.name)
+        row = QHBoxLayout()
+        row.addWidget(self.code, 1)
+        row.addWidget(self.enter)
+        box.addSpacing(8)
+        box.addLayout(row)
+        line = QHBoxLayout()
+        line.addWidget(QLabel("No group yet?"))
+        line.addWidget(self.make)
+        line.addStretch()
+        box.addLayout(line)
+        box.addWidget(self.note)
+        box.addWidget(safe)
+        for w in (about, safe):             # else the card is made too low for them
+            w.setMinimumHeight(w.heightForWidth(504))
+        for w in (self.name, self.code):
+            w.setMinimumHeight(32)
+            w.textChanged.connect(self.typed)
+        self.make.clicked.connect(lambda: self.join(group.new_code()))
+        self.enter.clicked.connect(lambda: self.join(group.tidy(self.code.text())))
+        self.code.returnPressed.connect(self.enter.click)
+        self.typed()
+        page = QWidget()
+        outer = QVBoxLayout(page)
+        outer.addStretch(2)
+        outer.addWidget(card, 0, Qt.AlignHCenter)
+        outer.addStretch(3)
+        return page
+
+    def typed(self):
+        named = bool(self.name.text().strip())
+        self.make.setEnabled(named)
+        self.enter.setEnabled(named and bool(group.tidy(self.code.text())))
+
+    def join(self, code):
+        try:
+            group.seal(code, {})
+        except ImportError:
+            self.note.setText("A part of the app is missing. Close it and start it with “Start StashPilot.bat”, or run: "
+                              "pip install -r requirements.txt")
+            return
+        self.cfg["group_name"] = self.name.text().strip()
+        self.note.clear()
+        self.code.clear()
+        self.group.join(code)
+
+    def on_problem(self, text):
+        self.status(text)
+        self.note.setText("" if self.group.now() else text)
+
+    # ---- in a group
+    def group_view(self):
+        self.shown_code = QLabel(textInteractionFlags=Qt.TextSelectableByMouse)
+        self.shown_code.setFont(font(20, spacing=1.5))
+        copy = deck(QPushButton("Copy code"), "copy")
+        copy.clicked.connect(self.copy)
+        leave = QPushButton("Leave group")
+        leave.clicked.connect(self.leave)
+        for b in (copy, leave):
+            b.setStyleSheet(BUTTON)
+        self.state = QLabel()
+        top = QHBoxLayout()
+        top.addWidget(QLabel("Group code"))
+        for w in (self.shown_code, copy, self.state):
+            top.addWidget(w)
+        top.addStretch()
+        top.addWidget(leave)
+        self.players = QHBoxLayout()
+        self.players.setSpacing(8)
+        self.best = QLabel(wordWrap=True, textFormat=Qt.RichText)
+        self.best.linkActivated.connect(self.place_clicked)
+        self.places = QComboBox()
+        self.places.addItem(ANY)
+        self.places.currentTextChanged.connect(lambda: self.fill_quests())
+        self.shared = QCheckBox("Only quests that two or more of us have", checked=self.cfg["group_shared"])
+        self.shared.toggled.connect(self.shared_toggled)
+        self.search = QLineEdit(placeholderText="Search quest or trader", clearButtonEnabled=True)
+        self.search.setMaximumWidth(260)
+        self.search.textChanged.connect(lambda: self.fill_quests())
+        bar = QHBoxLayout()
+        bar.addWidget(QLabel("Map"))
+        for w in (self.places, self.shared):
+            bar.addWidget(w)
+        bar.addStretch()
+        bar.addWidget(self.search)
+        self.tree = QTreeWidget()
+        self.tree.setRootIsDecorated(False)
+        self.tree.setUniformRowHeights(True)
+        page = QWidget()
+        box = QVBoxLayout(page)
+        box.setContentsMargins(0, 2, 0, 0)
+        box.setSpacing(9)
+        box.addLayout(top)
+        box.addLayout(self.players)
+        box.addWidget(self.best)
+        box.addLayout(bar)
+        box.addWidget(self.tree, 1)
+        return page
+
+    def copy(self):
+        QApplication.clipboard().setText(self.group.now()["code"])
+        self.status("Copied the group code. Send it only to people you play with.")
+
+    def leave(self):
+        if QMessageBox.question(self, "Leave group", "Leave this group? The others will no longer see your quests. "
+                                "You can come back with the same code.") == QMessageBox.Yes:
+            self.group.leave()
+
+    def shared_toggled(self, on):
+        self.cfg["group_shared"] = on
+        self.save()
+        self.fill_quests()
+
+    def place_clicked(self, place):
+        self.places.setCurrentText(place)
+
+    def load(self, mode):
+        """Call whenever the page is shown."""
+        self.quests.load(mode)
+        self.fill()
+
+    def fill(self):
+        g = self.group.now()
+        self.stack.setCurrentIndex(int(bool(g)))
+        if not g or not self.isVisible():
+            return
+        self.shown_code.setText(g["code"])
+        on = self.group.online
+        self.state.setText("●  Connected" if on else "●  Connecting…")
+        self.state.setStyleSheet(f"color: {'#6ed278' if on else '#ffb04a'}; padding-left: 10px")
+        while self.players.count():
+            old = self.players.takeAt(0).widget()
+            if old:
+                old.deleteLater()
+        people = self.group.members()
+        modes = {v: k for k, v in MODES.items()}
+        for n, m in enumerate(people):
+            card = QFrame(objectName="player")
+            raid = m["raid"]
+            card.setStyleSheet("#player {background: #1a1b19; border: 1px solid %s; border-left: 3px solid %s}" % (
+                ("#a33a2c", "#e0503c") if raid else ("#3e3f3a", "#f2b91e" if n == 0 else "#77786f")))
+            seen = "you" if n == 0 else "updated " + (
+                "just now" if time.time() - m["time"] < 90 else age(time.time() - m["time"]) + " ago")
+            other = "" if m["mode"] == people[0]["mode"] else " &nbsp;<span style='color:#ffb04a'>other game mode</span>"
+            text = QLabel(f"<b style='font-size:16px'>{html.escape(m['name'])}</b> &nbsp;<span style='color:#92907f'>{seen}</span>"
+                          f"<br>{len(m['active'])} quests, {html.escape(modes.get(m['mode'], '?'))}{other}"
+                          + (f"<br><span style='color:#ff8a78'><b>In raid: {html.escape(raid)}</b></span>" if raid else ""))
+            inside = QVBoxLayout(card)
+            inside.setContentsMargins(12, 7, 12, 8)
+            inside.addWidget(text)
+            self.players.addWidget(card, 1)
+        for _ in range(group.MOST - len(people)):
+            free = QLabel("Free place", alignment=Qt.AlignCenter)
+            free.setStyleSheet("color: #5c5d56; border: 1px dashed #3e3f3a; padding: 12px")
+            self.players.addWidget(free, 1)
+        self.fill_quests()
+
+    def rows(self):
+        """-> [(quest, [None or (steps done, steps) for each player])] for the players in your game mode"""
+        people = [m for m in self.group.members() if m["mode"] == self.quests.mode]
+        same = {}               # USEC and BEAR have their own version of some quests
+        for q in self.quests.book.quests:
+            same.setdefault(plain(q.name), []).append(q)
+        active, steps = [set(m["active"]) for m in people], [set(m["steps"]) for m in people]
+        out = []
+        for versions in same.values():
+            has = [next((q for q in versions if q.id in a), None) for a in active]
+            if any(has):
+                out.append((next(q for q in has if q), [q and (sum(goal.id in s for goal in q.goals), len(q.goals))
+                                                        for q, s in zip(has, steps)]))
+        return people, out
+
+    def fill_quests(self):
+        if not self.group.now():
+            return
+        if not self.quests.book:
+            self.best.setText("Loading quests…")
+            return
+        people, rows = self.rows()
+        together = {}
+        for q, has in rows:
+            if sum(map(bool, has)) > 1:
+                for place in q.maps:
+                    together.setdefault(place, []).append(sum(map(bool, has)))
+        top = sorted(together.items(), key=lambda t: (-sum(t[1]), t[0]))
+        shared = sum(sum(map(bool, has)) > 1 for _, has in rows)
+        self.best.setText(
+            f"<span style='font-size:17px'><b>{shared} quest{'s' * (shared != 1)} together</b></span>" + (
+                " &nbsp; Best maps for the group: " + ", ".join(
+                    f"<a style='color:#ffcf45' href='{html.escape(p)}'>{html.escape(p)}</a> ({len(n)})" for p, n in top[:4])
+                if top else "") if len(people) > 1 else
+            "<span style='font-size:17px'><b>Nobody else here yet</b></span> &nbsp; Send the group code to your friends."
+            if len(self.group.members()) < 2 else
+            "<span style='font-size:17px'><b>The others play in another game mode</b></span>")
+        chosen = self.places.currentText()
+        self.places.blockSignals(True)
+        self.places.clear()
+        self.places.addItems([ANY, *self.quests.book.places])
+        self.places.setCurrentText(chosen)
+        self.places.blockSignals(False)
+        words = self.search.text().lower().split()
+        t, at = self.tree, self.tree.verticalScrollBar().value()
+        t.clear()
+        t.setColumnCount(4 + len(people))
+        t.setHeaderLabels(["Quest", "Together", "Trader", "Map", *("You" if n == 0 else m["name"] for n, m in enumerate(people))])
+        head = t.header()
+        head.setStretchLastSection(False)
+        for col in range(t.columnCount()):
+            t.headerItem().setTextAlignment(col, Qt.AlignCenter if col == 1 or col > 3 else Qt.AlignLeft | Qt.AlignVCenter)
+            head.setSectionResizeMode(col, QHeaderView.Stretch if col in (0, 3) else QHeaderView.Interactive)
+        for col, width in ((1, 80), (2, 110), *((n, 120) for n in range(4, t.columnCount()))):
+            t.setColumnWidth(col, width)
+        only = self.shared.isChecked() and len(people) > 1
+        items = []
+        for q, has in sorted(rows, key=lambda r: (-sum(map(bool, r[1])), r[0].name)):
+            n = sum(map(bool, has))
+            if only and n < 2 or chosen != ANY and q.maps and chosen not in q.maps \
+                    or not all(w in f"{q.name} {q.trader}".lower() for w in words):
+                continue
+            item = QTreeWidgetItem([q.name, f"{n} of {len(people)}", q.trader, ", ".join(q.maps) or "any",
+                                    *("" if not h else f"✓  {h[0]}/{h[1]}" if h[0] else "✓" for h in has)])
+            item.setToolTip(0, "\n".join("• " + goal.text for goal in q.goals))
+            item.setToolTip(3, item.text(3))
+            item.setForeground(0, GOLD if n == len(people) > 1 else self.palette().text())
+            item.setForeground(2, DIM)
+            for col in (1, *range(4, t.columnCount())):
+                item.setTextAlignment(col, Qt.AlignCenter)
+            for col, h in enumerate(has, 4):
+                item.setForeground(col, GREEN)
+                if h:
+                    item.setToolTip(col, f"{h[0]} of {h[1]} steps finished")
+            items.append(item)
+        t.addTopLevelItems(items)
+        t.verticalScrollBar().setValue(at)

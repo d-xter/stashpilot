@@ -22,6 +22,11 @@ SHOW = {"open": ("Show uncompleted", {MINE, NEW}, "Your quests and the ones you 
         "all": ("Show all", {MINE, NEW, DONE}, "Every quest, completed ones are crossed out")}
 
 
+def plain(name):
+    """The same for the USEC and BEAR version of a quest, to compare names."""
+    return norm(re.sub(r" \((?:USEC|BEAR|story|hand in the key)\)", "", name))
+
+
 class QuestPanel(QWidget):
     """Tick the quests you have; tick a step inside one when it is finished."""
     got = Signal(str, object, str)      # mode, QuestBook, error
@@ -129,7 +134,6 @@ class QuestPanel(QWidget):
         USEC and BEAR have their own version of some quests: the furthest one counts."""
         if not self.book or not (self.saved("quests_active") or self.saved("quests_done")):
             return None
-        plain = lambda n: norm(re.sub(r" \((?:USEC|BEAR|story|hand in the key)\)", "", n))
         mine, done = self.active(), set(self.saved("quests_done"))
         found = {self.standing(q.id, mine, done) for q in self.book.quests if plain(q.name) == plain(name)}
         return next((s for s in (MINE, DONE, NEW) if s in found), None)

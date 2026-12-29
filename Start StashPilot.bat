@@ -9,14 +9,15 @@ if exist ".venv\Scripts\pythonw.exe" (
     start "" ".venv\Scripts\pythonw.exe" -m stashpilot
     exit /b
 )
-if exist ".python\ready.txt" goto run
+rem ready.txt is the list of what is installed: a newer version of the app may need more.
+fc /b requirements.txt ".python\ready.txt" >nul 2>&1 && goto run
 
 set "URL=https://www.nuget.org/api/v2/package/python/3.13.17"
 set "SHA=dce409744b088f94c6e37ba41f8100c384c27e029e843237364c602d30d475e5"
 set "SYS=%SystemRoot%\System32"
 
 echo.
-echo  First start: StashPilot gets what it needs. This takes a few minutes and happens only once.
+echo  First start, or a new version: StashPilot gets what it needs. This takes a few minutes and happens only now.
 echo  You do not need to install Python yourself.
 echo.
 if not exist "stashpilot\__main__.py" goto notunpacked
@@ -34,7 +35,7 @@ echo  [2/3] Downloading the parts of the app...
 ".python\tools\python.exe" -s -m pip install --disable-pip-version-check --no-warn-script-location -r requirements.txt || goto failed
 echo  [3/3] Checking...
 ".python\tools\python.exe" -s -c "import stashpilot.ui.window" || goto failed
-echo ok> ".python\ready.txt"
+copy /y requirements.txt ".python\ready.txt" >nul
 
 :run
 start "" ".python\tools\pythonw.exe" -s -m stashpilot

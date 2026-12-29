@@ -22,6 +22,10 @@ The home screen has two sections. Paste a stash screenshot anywhere and it opens
   Click a transit to plan two maps in one raid, with one quest list and one list of things to bring.
   Marked a step as done by mistake? Press Undo above the map, or Ctrl+Z
 - **Quest Guide**: plans your next raids, ranks your quests and lists the items and keys to get
+- **Group**: up to five players see which quests they have together, how far everyone is and which maps suit
+  the group. One makes a group and sends the code to the others. There is no account and no server to run:
+  your name, quests, game mode and raid map go through the public relay [ntfy.sh](https://ntfy.sh), encrypted
+  with the group code. Anyone with the code can read them, so only give it to people you play with
 - **Sync quests** (in Maps and Quest Guide): gets started, completed and failed quests from the game's logs,
   leaves out everything from before a reset, and shows the changes before saving them
 
