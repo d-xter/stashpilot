@@ -235,6 +235,7 @@ class Plan:
     legs: dict = field(default_factory=dict)        # number of a stop -> ways in and out before it. The exit is one more
     below: bool = False                             # whether the route begins under the ground
     links: dict = field(default_factory=dict)       # quest name -> wiki page
+    loot: tuple | None = None                       # (stops, what they are worth, minutes for the route), see loot.py
 
 
 def _point(p):
@@ -570,14 +571,10 @@ class QuestBook:
         out.needs, out.todo = bring, list(dict.fromkeys([n["q"] for n in nodes] + [q for q, _ in out.anywhere]))
         if not route:
             return out
-        usable = [e for e in here.exits if transits or not e[0].startswith("Transit to ")]
-        mine = [e for e in usable if e[0] in have] if have else []
-        known = mine or usable
+        mine = bool(have) and any(e[0] in have for e in here.exits if transits or not e[0].startswith("Transit to "))
         if mine:                                # a transit is not in the list of extracts
-            forced = [e for e in forced if e in mine or e[0].startswith("Transit to ")]
-        easy = [e for e in known if not SPECIAL_EXIT.search(e[0])]
-        exits = [e for e in here.exits if e[0] == end] or forced[:1] \
-            or [e for e in easy if mine and have[e[0]]] or easy or known
+            forced = [e for e in forced if e[0] in have or e[0].startswith("Transit to ")]
+        exits = self.exits(place, end, have, transits, forced)
         if not nodes and (forced or end or start and mine):
             out.end = min(exits, key=lambda e: here.metres(start, e[1])) if start else exits[0]
             out.length = here.metres(start, out.end[1]) if start else 0
@@ -591,13 +588,31 @@ class QuestBook:
                     last.tasks.append(task)
                 else:
                     out.stops.append(Stop(spot, [task]))
-        line = [start] + [s.spot for s in out.stops] + [out.end and out.end[1]]
-        for n, (a, b) in enumerate(zip(line, line[1:]), 1):
-            if a and b and (doors := here.way(a, b)[1]):
-                out.legs[n] = doors
-        first = next(filter(None, line), None)
-        out.below = bool(first and here.area(first))
+        self.connect(out, place, start)
         return out
+
+    def exits(self, place, end, have, transits, forced=()):
+        """Where a route may end, see plan(). forced: what a quest asks for. -> [(name, spot)]"""
+        here = self.places[place]
+        usable = [e for e in here.exits if transits or not e[0].startswith("Transit to ")]
+        mine = [e for e in usable if e[0] in have] if have else []
+        known = mine or usable
+        easy = [e for e in known if not SPECIAL_EXIT.search(e[0])]
+        return [e for e in here.exits if e[0] == end] or list(forced[:1]) \
+            or [e for e in easy if mine and have[e[0]]] or easy or known
+
+    def connect(self, plan, place, start):
+        """Works out how to get from stop to stop: length, and the ways in and out of bunkers."""
+        here, plan.legs, plan.length = self.places[place], {}, 0
+        line = [start] + [s.spot for s in plan.stops] + [plan.end and plan.end[1]]
+        for n, (a, b) in enumerate(zip(line, line[1:]), 1):
+            if a and b:
+                metres, doors = here.way(a, b)
+                plan.length += metres
+                if doors:
+                    plan.legs[n] = doors
+        first = next(filter(None, line), None)
+        plan.below = bool(first and here.area(first))
 
 
 def _clusters(points, metres):

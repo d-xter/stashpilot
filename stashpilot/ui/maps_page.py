@@ -20,7 +20,10 @@ from PySide6.QtWidgets import (QCheckBox, QFileDialog, QFrame, QHBoxLayout, QLab
 from ..core import prices, raidshot, scan
 from ..core.keys import API_TTL, WIKI, _values
 from .map_view import Drawing, MapView
+from ..core.guide import DETOUR, PACES
+from ..core.loot import DOCS as DOCUMENTS, MARK, MONEY, NEEDED, Aim, LootBook
 from ..core.planner import Plan
+from .loot_panel import DETOURS, LOOT, QUESTS, LootPanel, OnTheWay, wanted
 from .quest_panels import PlanPanel, QuestPanel
 from .raid_panels import LeaveDialog, RaidList, StepCard
 from .theme import GOLD, deck, font
@@ -44,6 +47,8 @@ MAPS = {
 }
 SHAPE = 1.5             # preferred width / height of a card
 GAP, RADIUS = 10, 2
+AROUND = 6              # minutes that every raid costs besides its route
+LOCKED = {"The Lab", "The Labyrinth", "Terminal"}       # you cannot just go there: never the best map to loot
 
 
 def _span(values, unit=""):
@@ -134,6 +139,7 @@ class MapCard(QWidget):
         super().__init__(parent)
         self.name, self.raid, self.bosses = name, "", ""
         self.total, self.mine = None, 0     # quests on this map | the ones you have
+        self.tag = None                     # (text, whether it is the best map): shown instead of the quests
         self.image = self.scaled = None
         self.setCursor(Qt.PointingHandCursor)
         self.setAttribute(Qt.WA_Hover)      # repaints when the mouse enters or leaves
@@ -146,6 +152,10 @@ class MapCard(QWidget):
 
     def set_image(self, image):
         self.image, self.scaled = image, None
+        self.update()
+
+    def set_tag(self, tag):
+        self.tag = tag
         self.update()
 
     def mark(self, total, mine):
@@ -215,16 +225,16 @@ class MapCard(QWidget):
         top = base - QFontMetricsF(title).capHeight() - 11
         p.fillRect(QRectF(left, top, 64 if hover else 34, 3), GOLD)
 
-        if self.total:
+        if self.tag or self.total:
             n = self.mine or self.total
-            text = f"{n}{' active' * bool(self.mine)} quest{'s' * (n != 1)}"
+            text, gold = self.tag or (f"{n}{' active' * bool(self.mine)} quest{'s' * (n != 1)}", self.mine)
             wide = QFontMetricsF(small).horizontalAdvance(text) + 18
             badge = QRectF(box.width() - wide - 10, 10, wide, line + 6)
             p.setPen(Qt.NoPen)
-            p.setBrush(GOLD if self.mine else QColor(15, 15, 15, 200))
+            p.setBrush(GOLD if gold else QColor(15, 15, 15, 200))
             p.drawRoundedRect(badge, 6, 6)
             p.setFont(small)
-            p.setPen(Qt.black if self.mine else QColor(235, 235, 230))
+            p.setPen(Qt.black if gold else QColor(235, 235, 230))
             p.drawText(badge, Qt.AlignCenter, text)
 
         p.setClipping(False)
@@ -312,6 +322,8 @@ class MapsPage(QWidget):
     """The map cards or one opened map, with your quests and the raid plan beside it."""
     planned = Signal(int, object, str)      # job, Plan, error
     shot_read = Signal(object, object, str)     # the raid it was for, [Shot], error
+    got_loot = Signal(object, object, str)      # the QuestBook it is for, LootBook, error
+    ranked = Signal(int, object)                # job, {map: (text, whether it is the best)}
 
     def __init__(self, status, cfg, save, owned, level):
         """owned: function that gives the ids of the items in the last screenshot,
@@ -323,6 +335,8 @@ class MapsPage(QWidget):
         self.friends = lambda quest: []     # names of those in your group who have a quest too
         self.waiting, self.for_all = lambda goal: [], lambda goal: False      # see StepCard.show_stop
         self.players = lambda: []           # [(id, name, dead)] of your group
+        self.needed = lambda: {}            # what your hideout and quests need: {item id: [Use]}
+        self.aim, self.lootbook, self.loading, self.looted, self.ranking = QUESTS, None, None, set(), 0
         self.give = lambda goal, on: None   # marks a step for the whole group, or takes that back
         self.trip = None                # (map, map you go on to by transit), also while you look at the second one
         self.kept, self.given, self.seek = None, [], None   # spot on the first map | last pictures | quest to show
@@ -331,6 +345,8 @@ class MapsPage(QWidget):
         self.card = StepCard(self.view)
         self.quests = QuestPanel(cfg, save)
         self.mine = RaidList()
+        self.loot, self.way = LootPanel(cfg, save), OnTheWay(cfg, save)
+        self.mine.layout().addWidget(self.way)
         self.text = PlanPanel()
         style = ("QPushButton {font-weight: bold; padding: 5px 16px; background: #333; color: #ccc;"
                  " border: 1px solid #555; border-radius: 5px} QPushButton:checked {background: #2b2716; color: #ffcf45; border-color: #f2b91e}")
@@ -405,10 +421,11 @@ class MapsPage(QWidget):
         self.side = QSplitter(Qt.Vertical)
         self.side.setFixedWidth(430)
         self.side.setChildrenCollapsible(False)
+        self.side.addWidget(self.loot)
         self.side.addWidget(self.quests)
         self.side.addWidget(self.mine)
         self.side.addWidget(self.text)
-        self.side.setSizes([400, 400, 500])
+        self.side.setSizes([250, 400, 400, 500])
         body = QHBoxLayout()
         body.setSpacing(12)
         body.addWidget(self.stack, 1)
@@ -438,6 +455,10 @@ class MapsPage(QWidget):
         self.text.stop_clicked.connect(self.show_stop)
         self.text.trip_clicked.connect(lambda what, to: self.set_trip(to) if what == "trip" else self.show_leg(1))
         self.planned.connect(self.on_planned)
+        self.got_loot.connect(self.on_loot)
+        self.ranked.connect(self.on_ranked)
+        self.loot.changed.connect(self.refresh)
+        self.way.changed.connect(self.refresh)
         self.later = QTimer(self, singleShot=True, interval=120)    # several ticks, one plan
         self.later.timeout.connect(self.make_plan)
         self.clock = QTimer(self, interval=1000)
@@ -452,11 +473,114 @@ class MapsPage(QWidget):
         self.grid.load(mode)
         self.quests.load(mode)
         now = self.now()
+        if first and now:
+            self.looted = set(now.get("looted", []))
+        self.load_loot()
         if first and now and now["mode"] == mode:       # the app was closed during a raid
             self.open(now["place"])
         elif self.place:            # what the last screenshot holds may have changed
             self.later.start()
         self.show_clock()
+
+    # ---- looting
+    def set_aim(self, aim):
+        """What the page is for: your quests, loot or documents. An opened map stays open."""
+        if aim == self.aim:
+            return
+        self.aim = aim
+        if self.in_raid_here():
+            self.now()["aim"] = aim
+        if self.trip and aim != QUESTS:         # loot routes stay on one map
+            self.cancel_trip()
+        self.stop = 0
+        self.adding.setChecked(False)
+        self.arrange()
+        self.load_loot()
+        self.refresh()
+
+    def wants_loot(self):
+        return self.aim != QUESTS or bool(self.cfg["way_loot"])
+
+    def with_quests(self):
+        return self.aim == QUESTS or self.cfg["loot_quests"]
+
+    def load_loot(self):
+        """Gets the loot of all maps, once it is asked for and the maps are there."""
+        book = self.quests.book
+        if self.lootbook and self.lootbook.book is not book:
+            self.lootbook = None
+        self.loot.show_book(self.lootbook, self.place, self.aim)
+        if not book or self.lootbook or self.loading is book or not self.wants_loot():
+            return
+        self.loading = book
+
+        def work():
+            try:
+                self.got_loot.emit(book, LootBook(book), "")
+            except Exception as e:
+                self.got_loot.emit(book, None, str(e) or repr(e))
+        threading.Thread(target=work, daemon=True).start()
+
+    def on_loot(self, book, found, error):
+        if self.loading is book:
+            self.loading = None
+        if book is not self.quests.book:        # switched meanwhile
+            self.load_loot()
+            return
+        if found is None:
+            self.status("Could not load the loot: " + error)
+            return
+        self.lootbook = found
+        self.loot.show_book(found, self.place, self.aim)
+        self.refresh()
+
+    def rank(self):
+        """Works out what each map gives in your time, for the labels on the cards."""
+        self.ranking += 1
+        job, book = self.ranking, self.lootbook
+        if self.aim == QUESTS or not book:
+            self.on_ranked(job, {})
+            return
+        aim, minutes, pace = self.loot.goal(self.needed()), self.cfg["loot_minutes"], self.cfg["guide_pace"]
+
+        def work():
+            found = {}
+            for name in self.grid.cards:
+                if name in book.spots and job == self.ranking:
+                    plan = book.add(Plan(), name, aim, minutes, pace=pace)
+                    if plan.loot and plan.loot[0]:
+                        places = sum(len(h.spots) for h in book.hauls(name, aim))
+                        there = sum(len(h.spots) for h in book.hauls(name, aim, {t[3] for s in plan.stops for t in s.tasks}))
+                        found[name] = plan.loot[1] / (plan.loot[2] + AROUND), (
+                            f"about {plan.loot[1] / 1e6:.1f}M ₽" if aim.what == MONEY else
+                            f"{places - there} of {places} place{'s' * (places != 1)}") + f", {plan.loot[2]:.0f} min"
+            top = max((v for name, (v, _) in found.items() if name not in LOCKED), default=0)
+            try:
+                self.ranked.emit(job, {name: (found[name][1], found[name][0] == top and name not in LOCKED) if name in found else
+                                       ("nothing known", False) for name in self.grid.cards})
+            except RuntimeError:        # the window is closed
+                pass
+        threading.Thread(target=work, daemon=True).start()
+
+    def on_ranked(self, job, tags):
+        if job == self.ranking:
+            for name, card in self.grid.cards.items():
+                card.set_tag(tags.get(name))
+
+    def loot_text(self):
+        """How much loot the route takes in, above the plan"""
+        if not self.wants_loot():
+            return ""
+        if not self.lootbook:
+            return "<p style='margin:3px 0'>Loading the loot…</p>"
+        n, value, minutes = self.plan.loot or (0, 0, 0) if self.plan else (0, 0, 0)
+        if not n:
+            return "<p style='margin:3px 0'>No loot of this kind " + (
+                "is known on this map.</p>" if self.aim != QUESTS else "lies near your route. Try a bigger detour.</p>")
+        money = self.aim == LOOT and self.cfg["loot_what"] == MONEY or self.aim == QUESTS and self.cfg["way_loot"] == MONEY
+        return f"<p style='margin:3px 0'><b style='color:#e8b846'>{n} loot stop{'s' * (n != 1)}</b>" + (
+            f", worth about {value / 1000:,.0f}k ₽" if money else "") + f". The whole route takes about {minutes:.0f} minutes" + (
+            "." if self.start else ", from its first step. Click your spawn to begin there.") + "</p>"
 
     def arrange(self, _=None):
         """Shows the parts that belong to the cards or to an opened map."""
@@ -472,15 +596,19 @@ class MapsPage(QWidget):
                               "In the game: O twice, then the screenshot key. Then “Raid screenshot”."
                               if self.in_raid_here() and not (self.start and self.exits) else
                               "Click a step, your spawn, an exit or a transit. Right-click resets.")
-                          if opened else "Tick the quests you have, then open a map to plan the raid.")
-        self.toggle.setVisible(not opened)
-        self.adding.setVisible(opened)
+                          if opened else "Tick the quests you have, then open a map to plan the raid."
+                          if self.aim == QUESTS else "Choose what you want on the right, then open a map for the route.")
+        looting = self.aim != QUESTS
+        self.toggle.setVisible(not opened and not looting)
+        self.adding.setVisible(opened and not looting)
+        self.loot.setVisible(looting)
+        self.way.setVisible(not looting)
         self.transits.setVisible(opened)
         self.show_trip()
-        self.quests.setVisible(self.adding.isChecked() if opened else self.toggle.isChecked())
-        self.mine.setVisible(opened and not self.adding.isChecked())
+        self.quests.setVisible(not looting and (self.adding.isChecked() if opened else self.toggle.isChecked()))
+        self.mine.setVisible(opened and not self.adding.isChecked() and self.with_quests())
         self.text.setVisible(opened)
-        self.side.setVisible(opened or self.toggle.isChecked())
+        self.side.setVisible(opened or looting or self.toggle.isChecked())
         self.show_undo()
         self.show_clock()
 
@@ -566,7 +694,7 @@ class MapsPage(QWidget):
         r, trip = self.now(), self.trip
         been = r["been"][-1]["place"] if self.in_raid_here() and r.get("been") else ""
         self.bar.setVisible(self.place is not None and bool(trip or been))
-        self.onward.setVisible(self.place is not None and not self.ahead())
+        self.onward.setVisible(self.place is not None and not self.ahead() and self.aim == QUESTS)
         for w in (*self.legs, self.arrow, self.stay):
             w.setVisible(bool(trip))
         self.through.setVisible(self.raid_on_trip())
@@ -636,6 +764,7 @@ class MapsPage(QWidget):
         self.adding.setChecked(False)
         self.arrange()
         self.quests.show_place(place)
+        self.loot.show_book(self.lootbook, place, self.aim)
         if place:
             self.view.open(place.lower().replace(" ", "-"))
             self.view.show_plan(Plan(), [], None)
@@ -656,6 +785,10 @@ class MapsPage(QWidget):
     def refresh(self):
         """Your quests changed: new numbers on the cards, new lists, new plan."""
         self.show_undo()
+        self.load_loot()
+        self.arrange()
+        if not self.place:
+            self.rank()
         book, mine = self.quests.book, self.quests.active()
         for name, card in self.grid.cards.items():
             quests = [q for q in book.quests if name in q.maps] if book else None
@@ -819,7 +952,7 @@ class MapsPage(QWidget):
             f" <a style='color:#e8b846' href='leg:{urllib.parse.quote(to)}'>Look at {e(to)}</a></p>"
 
     def finished(self):
-        return set(self.quests.saved("quests_steps"))
+        return set(self.quests.saved("quests_steps")) | self.looted
 
     def make_plan(self):
         book = self.quests.book
@@ -833,6 +966,16 @@ class MapsPage(QWidget):
             end, there, known = "Transit to " + to, self.quests.active() - set(self.off(to)), set(finished)
         if self.in_raid_here():     # steps done in this raid stay on the map, so the numbers do not change
             finished -= set(self.now()["done"])
+        found, minutes, skip, only = self.lootbook, 0, set(), self.aim != QUESTS
+        if found and self.wants_loot():
+            aim = self.loot.goal(self.needed()) if only else self.loot.documents() if self.cfg["way_loot"] == DOCUMENTS else \
+                wanted(self.needed()) if self.cfg["way_loot"] == NEEDED else Aim(self.cfg["way_loot"])
+            minutes = self.cfg["loot_minutes"] if only else DETOURS.get(self.cfg["way_detour"], 7)
+            if self.in_raid_here():             # what you looted before the last screenshot is gone from the map
+                skip = self.looted - set(self.now()["done"])
+        if not self.with_quests():
+            mine = set()
+        pace = self.cfg["guide_pace"]
         # the height is only known from a screenshot: 0 is close enough for a route
         start = (self.start[0], self.spawn_y, self.start[1]) if self.start else None
 
@@ -842,6 +985,9 @@ class MapsPage(QWidget):
                 if to:
                     plan.later = book.plan(to, there, known, route=False)
                     book.add_later(plan, plan.later, to)
+                if minutes:
+                    left = minutes - plan.length * DETOUR / PACES.get(pace, 2) / 60 if only and plan.stops else minutes
+                    found.add(plan, place, aim, max(1, left), start, pace, end, have, transits, skip)
                 self.planned.emit(job, plan, "")
             except Exception as e:
                 self.planned.emit(job, None, str(e) or repr(e))
@@ -853,7 +999,7 @@ class MapsPage(QWidget):
         old = self.again or (self.plan.stops[self.stop - 1].tasks[0][3] if self.stop and self.plan else None)
         self.again = None
         self.plan = plan
-        self.text.show_plan(plan, self.owned(), self.start is not None, error, self.exits_text(), self.later_text())
+        self.text.show_plan(plan, self.owned(), self.start is not None, error, self.exits_text() + self.loot_text(), self.later_text())
         # the card stays with its step, also when that has another number now
         self.stop = next((n for n, s in enumerate(plan.stops if plan else [], 1)
                           if any(t[3] == old for t in s.tasks)),
@@ -908,6 +1054,15 @@ class MapsPage(QWidget):
     def step_done(self, goal, on):
         if not on and self.for_all(goal):
             self.give(goal, False)      # it was not done after all, for nobody
+        if goal.startswith(MARK):       # loot: only counts for this raid
+            done = self.now()["done"] if self.in_raid_here() else []
+            (self.looted.add if on else self.looted.discard)(goal)
+            done[:] = [g for g in done if g != goal] + [goal] * on
+            if self.in_raid_here():
+                self.now()["looted"] = sorted(self.looted)
+                self.save()
+            QTimer.singleShot(0, self.draw)
+            return
         saved = self.quests.saved("quests_steps")
         lists = [saved, self.now()["done"]] if self.in_raid_here() else [saved]
         for l in lists:
@@ -996,7 +1151,8 @@ class MapsPage(QWidget):
                 return
             if self.ahead():            # the raid begins on the first map
                 self.show_leg(0)
-            self.cfg["raid"] = dict(mode=self.quests.mode, place=self.place, since=time.time(), done=[], to=self.target())
+            self.cfg["raid"] = dict(mode=self.quests.mode, place=self.place, since=time.time(), done=[], to=self.target(), aim=self.aim)
+            self.looted = set()
             self.remember()         # a start you clicked before
             if self.asking():
                 self.show_stop(0)
@@ -1010,6 +1166,10 @@ class MapsPage(QWidget):
 
     def leave(self):
         r, book, mine = self.now(), self.quests.book, self.quests.active()
+        if not self.with_quests():      # nothing to tick off
+            self.finish([], [], [], {})
+            self.status("The raid is over.")
+            return
         legs = [b["place"] for b in r.get("been", [])] + [r["place"]]
         off = {leg: set(self.cfg["quests_off"].get(r["mode"], {}).get(leg, [])) for leg in legs}
         yours = [q for q in book.quests if q.id in mine]
@@ -1025,7 +1185,7 @@ class MapsPage(QWidget):
     def finish(self, completed, added, failed, steps):
         """Saves what the raid brought."""
         self.quests.store(completed, added, failed, steps)
-        self.cfg["raid"] = None
+        self.cfg["raid"], self.looted = None, set()
         self.start = self.end = self.exits = self.trip = self.kept = None
         self.spawn_y, self.stop = 0, 0
         self.save()

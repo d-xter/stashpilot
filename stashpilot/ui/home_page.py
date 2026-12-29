@@ -21,17 +21,20 @@ class Section:
 # A new tool goes here, with an icon named after its view in assets/icons, and its page in Window. The cards and the tabs follow from this.
 SECTIONS = {
     "stash": Section("Stash", "Paste a screenshot and see what everything is worth", {
-        "trader": ("Sell to traders", "Who pays the most for each item"),
+        "trader": ("Sell to traders", "Who pays the most"),
         "flea": ("Sell on flea", "What earns more on the market"),
         "ammo": ("Ammo", "Which rounds to keep"),
         "keys": ("Keys", "What each key opens"),
         "flips": ("Flea deals", "Buy on the flea, sell to a trader"),
-        "hideout": ("Hideout", "What to keep for your hideout and quests")}),
+        "hideout": ("Hideout", "What you still need")}),
     "quests": Section("Quests", "Plan your raids around the quests you have", {
         "maps": ("Maps", "Pick a map, get a route, follow the raid"),
-        "guide": ("Quest Guide", "Which raids and quests to do next"),
+        "guide": ("Quest Guide", "What to do next"),
         "group": ("Group", "The quests you and your friends share"),
-        "guns": ("Gun builder", "The best builds, and the guns quests ask for")}),
+        "guns": ("Gun builder", "Best builds, quest guns")}),
+    "looting": Section("Looting", "Plan your raids around loot instead of quests", {
+        "loot": ("Loot routes", "The best way past loot"),
+        "docs": ("Battlepass documents", "Farm them")}),
 }
 VIEWS = {view: name for s in SECTIONS.values() for view, (name, _) in s.tools.items()}
 
@@ -117,7 +120,7 @@ class SectionCard(QWidget):
         self.art = None                 # the picture, kept until the size changes
         self.setCursor(Qt.PointingHandCursor)
         self.setAttribute(Qt.WA_Hover)
-        self.setMinimumSize(430, 460)
+        self.setMinimumSize(390, 460)
         box = QVBoxLayout(self)
         box.setContentsMargins(22, 0, 22, 22)
         box.addStretch()
@@ -287,13 +290,30 @@ class QuestsCard(SectionCard):
         p.drawPolyline(spots)
         p.setFont(font(16, QFont.Bold))
         for n, at in enumerate(spots, 1):
-            p.setPen(QPen(QColor(12, 12, 12), 2))
-            p.setBrush(GOLD)
-            p.drawEllipse(at, 15, 15)
-            p.drawText(QRectF(at.x() - 15, at.y() - 15, 30, 30), Qt.AlignCenter, str(n))
+            self.draw_stop(p, at, n)
+
+    def draw_stop(self, p, at, n):
+        p.setPen(QPen(QColor(12, 12, 12), 2))
+        p.setBrush(GOLD)
+        p.drawEllipse(at, 15, 15)
+        p.drawText(QRectF(at.x() - 15, at.y() - 15, 30, 30), Qt.AlignCenter, str(n))
 
 
-CARDS = {"stash": StashCard, "quests": QuestsCard}      # sections with a picture of their own
+class LootingCard(QuestsCard):
+    """Another map, with the same kind of route past bags instead of numbers"""
+
+    def __init__(self, section):
+        super().__init__(section)
+        self.place = "Interchange"
+
+    def draw_stop(self, p, at, n):
+        p.setPen(QPen(QColor(12, 12, 12), 2))
+        p.setBrush(QColor(24, 25, 23))
+        p.drawEllipse(at, 19, 19)
+        icon("loot").paint(p, round(at.x()) - 12, round(at.y()) - 12, 24, 24)
+
+
+CARDS = {"stash": StashCard, "quests": QuestsCard, "looting": LootingCard}      # sections with a picture of their own
 
 
 class HomePage(QWidget):
@@ -317,6 +337,10 @@ class HomePage(QWidget):
         raid: the raid you are in, or None"""
         self.cards["stash"].set_note("Ctrl+V to scan a screenshot" if items is None
                                      else f"{items} item{'s' * (items != 1)} in the last screenshot")
+        looting = raid and raid.get("aim", "quests") != "quests"
+        self.cards["looting"].set_place(raid["place"] if looting else "Interchange")
+        self.cards["looting"].set_note(f"In raid: {raid['place']}" if looting else "", alert=bool(looting))
+        raid = None if looting else raid
         card = self.cards["quests"]
         card.set_place(raid["place"] if raid else "Customs")
         if raid:

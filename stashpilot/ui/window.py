@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox,
                                QSpinBox, QSplitter, QStackedWidget, QTableWidget, QTableWidgetItem, QVBoxLayout,
                                QWidget)
 
-from ..core import scan
+from ..core import needs, scan
 from ..paths import ROOT
 from . import theme
 from .flips_page import FlipsPage
@@ -44,9 +44,12 @@ DEFAULTS = {"mode": "PvP", "threshold": 10000, "level": 79, "skip_wishlist": Tru
             "hideout": {}, "hideout_skip": {}, "mark_hideout": True, "mark_quest": True,
             "trader_levels": {}, "guns_flea": False, "guns_barters": False, "guns_tab": "best", "guns_goal": "Balanced",
             "guns_sight": "Any sight", "guns_silenced": False, "guns_rounds": 0, "guns_budget": 0,
+            "loot_what": "money", "loot_docs_off": [], "loot_box": "Safe", "loot_item": "", "loot_minutes": 20,
+            "loot_quests": False, "way_loot": "", "way_detour": "Some detour",
             "group": None, "group_name": "", "group_shared": True, "group_accept": True,
             "tour_seen": False}
-PAGES = ("home", "maps", "flips", "hideout", "guide", "group", "guns")     # views that do not show the screenshot
+MAP_VIEWS = {"maps": "quests", "loot": "loot", "docs": "docs"}      # one page, for different things
+PAGES = ("home", *MAP_VIEWS, "flips", "hideout", "guide", "group", "guns")     # views that do not show the screenshot
 LABELS = {"trader": "Sell to trader", "noprice": "No flea price", "later": "Keep for flea", "flea": "Flea", "none": "Can't sell", "keep": "Keep",
           "hideout": "Needed for hideout", "quest": "Needed for quest",
           "gun": "Check gun", "key": "Key", "unknown": "Check"}
@@ -317,6 +320,8 @@ class Window(QMainWindow):
         self.group_page.wanted.connect(self.open_group_raid)
         self.hideout = HideoutPage(self.status.emit, self.cfg, self.save_settings, self.maps.quests, self.seen_items)
         self.hideout.changed.connect(lambda: self.cfg["view"] in ("trader", "flea") and self.refresh())
+        self.maps.needed = lambda: needs.by_item(self.hideout.uses())
+        self.maps.grid.got_image.connect(lambda name, image: self.home.cards["looting"].set_picture(name, image))
         self.guns = GunsPage(self.status.emit, self.cfg, self.save_settings, self.maps.quests, self.level.value)
         self.home = HomePage()
         self.home.opened.connect(self.open_section)
@@ -479,8 +484,9 @@ class Window(QMainWindow):
 
     def open_section(self, section):
         """Goes on where you were in it."""
-        raid = section == "quests" and self.cfg["raid"]
-        self.go("maps" if raid else self.cfg["last"].get(section) or next(iter(SECTIONS[section].tools)))
+        raid = self.cfg["raid"]
+        view = raid and next(v for v, aim in MAP_VIEWS.items() if aim == raid.get("aim", "quests"))
+        self.go(view if raid and section_of(view) == section else self.cfg["last"].get(section) or next(iter(SECTIONS[section].tools)))
 
     def show_home(self):
         self.pages.setCurrentWidget(self.home)
@@ -552,7 +558,7 @@ class Window(QMainWindow):
 
     def for_raid(self):
         """Whether a picture is meant for the raid on the opened map, not for the stash."""
-        return self.cfg["view"] == "maps" and self.maps.takes_shots()
+        return self.cfg["view"] in MAP_VIEWS and self.maps.takes_shots()
 
     def take(self, urls):
         """Files that were dropped or pasted"""
@@ -802,7 +808,7 @@ class Window(QMainWindow):
         view = self.cfg["view"]
         if view == "home":
             self.show_home()
-        elif view == "maps":
+        elif view in MAP_VIEWS:
             self.show_maps()
         elif view == "flips":
             self.show_flips()
@@ -827,7 +833,7 @@ class Window(QMainWindow):
 
     def group_changed(self):
         """Somebody in your group has other quests now: show that in the list beside the map."""
-        if self.cfg["view"] == "maps" and self.maps.place:
+        if self.cfg["view"] in MAP_VIEWS and self.maps.place:
             self.maps.refresh()
 
     def show_flips(self):
@@ -905,6 +911,8 @@ class Window(QMainWindow):
 
     def show_maps(self):
         self.pages.setCurrentIndex(1)
+        self.maps.set_aim(MAP_VIEWS[self.cfg["view"]])
+        self.hideout.load(MODES[self.mode.currentText()])       # knows what is needed
         self.maps.load(MODES[self.mode.currentText()])
 
     # ---- keys

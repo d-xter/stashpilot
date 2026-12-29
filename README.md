@@ -7,7 +7,7 @@ and, when you press “Sync quests”, the log files that the game writes. It do
 
 A short tutorial plays the first time. The “Tutorial” button on the home screen plays it again.
 
-The home screen has two sections. Paste a stash screenshot anywhere and it opens in Stash.
+The home screen has three sections. Paste a stash screenshot anywhere and it opens in Stash.
 
 **Stash**
 
@@ -40,6 +40,17 @@ The home screen has two sections. Paste a stash screenshot anywhere and it opens
   parts that you cannot buy yet
 - **Sync quests** (in Maps and Quest Guide): gets started, completed and failed quests from the game's logs,
   leaves out everything from before a reset, and shows the changes before saving them
+
+**Looting**
+
+- **Loot routes**: say what you want (the most valuable loot, what your hideout and quests need, one kind of
+  container or one item) and how much time you have. Each map shows what it gives, and opening one plans the
+  route, with the same steps, floors, extracts and raid screenshots as in Maps. Your quests can come along
+- **Battlepass documents**: a route past the places where the documents of this season lie. Untick the kinds
+  you do not need any more
+- In Maps, “On the way” adds loot stops to the route of your quests, with a detour as big as you allow
+
+What a place is worth is an estimate: tarkov.dev knows where things can lie, not how often they do.
 
 PvP, PvE and Seasonal each have their own prices and quest progress.
 
