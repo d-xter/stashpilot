@@ -15,6 +15,7 @@ from .keys import KeyGuide, KeyInfo
 from .prices import CACHE, MODES, Item, Market, fetch, save_atomic
 
 ICONS = CACHE / "icons"
+SMALLER = [n / 100 for n in range(70, 97, 2)]       # sizes of an item with something attached
 
 
 @dataclass
@@ -30,6 +31,7 @@ class Result:
     alts: list = field(default_factory=list)
     key: KeyInfo | None = None  # what the key is for, in the keys view
     guess: Item | None = None   # best match, even when it was not good enough
+    attached: bool = False      # something is attached to it, which the price leaves out
     use: needs.Use | None = None    # what your hideout or a quest needs it for
     quests: list = field(default_factory=list)  # keys view: [(quest, "done", "mine", "new" or None if not known)]
 
@@ -104,6 +106,11 @@ def load_icon(item):
     return cv2.imdecode(np.frombuffer(f.read_bytes(), np.uint8), cv2.IMREAD_COLOR)
 
 
+def turned(icon, item, slot):
+    """The icon as the item lies in the slot"""
+    return icon if (item.w, item.h) == (slot.w, slot.h) else cv2.rotate(icon, cv2.ROTATE_90_CLOCKWISE)
+
+
 def icon_score(img, slot, item, icon):
     if icon is None:
         return 0.0
@@ -111,25 +118,40 @@ def icon_score(img, slot, item, icon):
     shot = img[y:y + h, x:x + w]
     if shot.shape[0] < h * 0.98 or shot.shape[1] < w * 0.98:
         return 0.0
-    if (item.w, item.h) != (slot.w, slot.h):
-        icon = cv2.rotate(icon, cv2.ROTATE_90_CLOCKWISE)
-    icon = cv2.resize(icon, (w, h), interpolation=cv2.INTER_AREA)
+    icon = cv2.resize(turned(icon, item, slot), (w, h), interpolation=cv2.INTER_AREA)
     k = slot.pitch / 84
     t, m, b = round(20 * k), round(6 * k), round(20 * k)   # skip name + bottom badges
     return float(cv2.matchTemplate(shot[t - 4:h - b + 4, m - 4:w - m + 4],
                                    icon[t:h - b, m:w - m], cv2.TM_CCOEFF_NORMED).max())
 
 
-def prefer(img, slot, a, b, icon_a, icon_b):
-    """How much better the picture fits ammo a than b, judged only where their icons differ."""
+def fitted_score(img, slot, item, icon):
+    """The game draws an item smaller when something is attached to it, like a sight on top of a scope.
+    -> (icon score at the size that fits best, that size)"""
+    x, y, w, h = slot.rect()
+    if icon is None or y + h > img.shape[0] or x + w > img.shape[1]:
+        return 0.0, 1
+    k = slot.pitch / 84
+    t, m, b = round(20 * k), round(6 * k), round(20 * k)
+    area = img[y + t - 4:y + h - 2, x + 2:x + w - 2]
+    art = cv2.resize(turned(icon, item, slot), (w, h), interpolation=cv2.INTER_AREA)[t:h - b, m:w - m]
+    return max((float(cv2.matchTemplate(area, cv2.resize(art, None, fx=size, fy=size, interpolation=cv2.INTER_AREA),
+                                        cv2.TM_CCOEFF_NORMED).max()), size) for size in SMALLER)
+
+
+def prefer(img, slot, a, b, icon_a, icon_b, size=1):
+    """How much better the picture fits item a than b, judged only where their icons differ. size: from fitted_score"""
     if icon_a is None or icon_b is None:
         return 0.0
     x, y, w, h = slot.rect()
     k = slot.pitch / 84
     t, m, e = round(20 * k), round(6 * k), round(20 * k)
     shot = img[y + t - 4:y + h - e + 4, x + m - 4:x + w - m + 4]
-    icons = [cv2.resize(i, (w, h), interpolation=cv2.INTER_AREA)[t:h - e, m:w - m]
-             for i in (icon_a, icon_b)]
+    icons = [cv2.resize(turned(i, item, slot), (w, h), interpolation=cv2.INTER_AREA)[t:h - e, m:w - m]
+             for item, i in ((a, icon_a), (b, icon_b))]
+    if size != 1:
+        shot = img[y + t - 4:y + h - 2, x + 2:x + w - 2]
+        icons = [cv2.resize(i, None, fx=size, fy=size, interpolation=cv2.INTER_AREA) for i in icons]
     differ = np.abs(icons[0].astype(int) - icons[1]).max(2) > 12
     if differ.sum() < 40 or shot.shape[0] < icons[0].shape[0] or shot.shape[1] < icons[0].shape[1]:
         return 0.0
@@ -316,6 +338,15 @@ class Scanner:
                     scored.remove(c)
                     scored.insert(0, c)
                     break
+        size, first = 1, scored[0]
+        if first[2] < 0.7 and first[1] >= 90 and first[3].takes_parts and not (
+                s.cut_top or s.cut_bottom or any(c[3].is_gun for c in scored if c[1] >= 85)):
+            fits = [(*fitted_score(img, s, c[3], icons[c[3].id]), c) for c in scored
+                    if c[1] >= first[1] - 3 and c[3].takes_parts]
+            top = max(fits, key=lambda f: f[0])
+            if top[0] >= 0.75:
+                size, r.attached = top[1], True
+                scored = sorted(((c[1] / 100 + fit, c[1], fit, c[3]) for fit, _, c in fits), key=lambda c: -c[0])
         total, r.name_score, r.icon_score, best = scored[0]
         r.guess = best
         gun = next((c for c in scored if c[3].is_gun and c[1] >= 85), None)
@@ -351,6 +382,10 @@ class Scanner:
                 c[3] for c in scored[1:] if c[3].is_key and c[2] > r.icon_score - 0.1
                 and (norm(c[3].short) == norm(best.short) if exact else c[1] >= r.name_score - 12)
                 and prefer(img, s, best, c[3], icons[best.id], icons[c[3].id]) < 0.02]
+        elif r.icon_score >= 0.7 and not best.is_dogtag:    # same thing in another colour, like the black and FDE SpecterDR
+            r.alts = [c[3] for c in scored[1:] if c[3] in r.alts and not (
+                c[3].short == best.short and c[2] < r.icon_score - 0.02
+                and prefer(img, s, best, c[3], icons[best.id], icons[c[3].id], size) > 0.1)]
         if best.sellable:       # nobody buys the lookalike, so it can't change the advice
             r.twins = [a.name for a in r.alts if not a.sellable and a.short == best.short]
             r.alts = [a for a in r.alts if a.sellable]
@@ -403,6 +438,8 @@ class Scanner:
                 r.note = "price is for full condition"
             if i.id in shares.needed and not r.use and not r.note and not r.alts:
                 r.note = "you have enough of these for your hideout and quests"
+            if r.attached and r.verdict not in ("keep", *NEEDED):
+                r.note = "; ".join(t for t in (r.note, "something is attached: the price is without it") if t)
             if r.twins and not r.note:
                 r.note = "looks the same as " + ", ".join(sorted(set(r.twins))[:2])
             if r.verdict not in ("keep", "gun", *NEEDED) and not i.is_dogtag:

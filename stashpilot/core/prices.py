@@ -125,6 +125,7 @@ class Item:
     low_day: int | None = None  # and in the last 24 hours
     average: int | None = None  # average flea price of the last 24 hours
     worn: bool = False          # can be damaged or partly used, traders then pay less
+    takes_parts: bool = False   # something can be attached to it, like a sight on top of a scope
     special: bool = False       # explosive, flashbang or flare: damage and penetration say little
 
     @property
@@ -213,7 +214,8 @@ class Market:
                 best["priceRUB"] if best else 0,
                 _epoch(x.get("lastScan")), x.get("lastOfferCount"),
                 urllib.parse.unquote((x.get("wikiLink") or "").partition("/wiki/")[2]).replace("_", " "),
-                low=low, low_day=low_day, average=average, worn=worn, **ammo))
+                low=low, low_day=low_day, average=average, worn=worn,
+                takes_parts=bool(p.get("slots")), **ammo))
 
         self.newest = max((i.scanned for i in self.items if i.flea and i.scanned), default=None)
         top = {}        # calibre -> highest flesh damage of any round in the game
