@@ -1,4 +1,5 @@
 """One opened map: the drawing with your stops, exits and route on it."""
+import html
 import math
 import re
 import threading
@@ -13,6 +14,7 @@ from PySide6.QtWidgets import (QButtonGroup, QFrame, QGraphicsItem, QGraphicsSce
 
 from ..core import planner
 from ..core import prices
+from .credits import CC, link
 from .motion import Alive, Button, OUT, Slide
 from .theme import BACK, BLUE, EDGE2, FIELD, GOLD, GREEN, TEXT, icon, look
 
@@ -30,7 +32,9 @@ class Drawing:
         self.floors = {f["name"]: f for f in c.get("layers") or [] if f.get("svgLayer") or f.get("tilePath")}
         self.turn = math.radians(c.get("coordinateRotation") or 0)
         self.labels = c.get("labels") or []
-        self.credit = f"Map: {c.get('author', 'tarkov.dev')} / tarkov.dev"
+        self.credit = "Map: " + link(c.get("authorLink") or "https://tarkov.dev", html.escape(c.get("author") or "tarkov.dev"))
+        if c.get("svgPath"):              # the license of the drawings. The other maps have none that we know of
+            self.credit += f" / tarkov.dev, {link(CC, 'CC BY-NC-SA 4.0')}, markers added"
         if c.get("svgPath"):
             self.from_svg(slug, c)
         else:
@@ -261,7 +265,7 @@ class MapView(QGraphicsView):
         self.note = QLabel(self)
         self.note.setAlignment(Qt.AlignCenter)
         self.note.setStyleSheet("color: #ebe8e6; font-size: 16px; background: transparent")
-        self.credit = QLabel(self)
+        self.credit = QLabel(self, openExternalLinks=True)
         self.credit.setStyleSheet("color: #a8b2bb; background: rgba(11,13,15,150); padding: 2px 6px")
         self.drawn.connect(self.on_drawn)
         self.floor_drawn.connect(self.on_floor)

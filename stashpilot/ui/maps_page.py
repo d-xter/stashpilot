@@ -312,7 +312,7 @@ class MapGrid(QWidget):
     def on_finished(self, missing):
         self.busy, self.complete = False, not missing
         self.status("The wiki did not give all map pictures, so some maps show their drawing. Open Maps again to retry." if missing
-                    else "Map pictures: Escape from Tarkov Wiki. Raid info: tarkov.dev.")
+                    else "Map photos: © Battlestate Games, from the Escape from Tarkov Wiki. Raid info: tarkov.dev.")
 
     def resizeEvent(self, _):
         cards, w, h = list(self.cards.values()), self.width() + GAP, self.height() + GAP

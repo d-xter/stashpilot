@@ -3,6 +3,7 @@ from PySide6.QtCore import QPoint, QEvent, Qt, Signal
 from PySide6.QtGui import QFont, QKeySequence, QShortcut
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QScrollArea, QVBoxLayout, QWidget
 
+from .credits import Credits
 from .motion import Button, Shy, slide_in, tool
 from .theme import deck, font, look
 
@@ -162,11 +163,17 @@ class HelpPanel(QFrame):
         self.area.setWidget(inside)
         self.play = deck(Button("Play the tutorial"), "start")
         self.play.clicked.connect(self.tour)
+        self.sources = deck(Button("Sources and licenses"), "link")
+        self.sources.clicked.connect(lambda: Credits(self.window()).exec())
         lay = QVBoxLayout(self)
         lay.setContentsMargins(18, 14, 14, 16)
         lay.addLayout(head)
         lay.addWidget(self.area, 1)
-        lay.addWidget(self.play, 0, Qt.AlignLeft)
+        foot = QHBoxLayout()
+        foot.addWidget(self.play)
+        foot.addWidget(self.sources)
+        foot.addStretch()
+        lay.addLayout(foot)
         self.setFixedWidth(470)
         QShortcut(QKeySequence("Esc"), self, self.closed.emit, context=Qt.WidgetWithChildrenShortcut)
         parent.installEventFilter(self)
@@ -182,6 +189,7 @@ class HelpPanel(QFrame):
             + "".join(row(n, s) for n, s in enumerate(steps, 1)) + "</table><p style='color:#5eb3ff'><b>Good to know</b></p><table>"
             + "".join(row("•", t) for t in tips) + "</table>")
         self.play.setVisible(view == "home")
+        self.sources.setVisible(view == "home")
         self.area.verticalScrollBar().setValue(0)
         new = self.isHidden()
         self.show()

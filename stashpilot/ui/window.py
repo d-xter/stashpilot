@@ -1191,7 +1191,7 @@ class Window(QMainWindow):
         self.status.emit(
             f"{sum(len(g) for g in groups)} keys, {checks} to check yourself. "
             + ("Could not update key info, some may be missing. " if self.guide.failed else "")
-            + "Places and loot: Escape from Tarkov Wiki.")
+            + "Places and loot: Escape from Tarkov Wiki, CC BY-NC-SA.")
 
     @staticmethod
     def quests_text(r):

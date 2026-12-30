@@ -97,13 +97,29 @@ stashpilot/
 Not in git: `settings.json` (settings and quest progress), `cache/` (downloads, safe to delete) and
 `local/` (your own screenshots).
 
-## Sources
+## Sources and licenses
 
-Prices, quests and maps: [tarkov.dev](https://tarkov.dev). Key info, map pictures and missing quests:
-[Escape from Tarkov Wiki](https://escapefromtarkov.fandom.com). Views through sights: [eftcompare.com](https://eftcompare.com)
-by [/user/Drumsmasher17/](https://www.reddit.com/user/Drumsmasher17/) on Reddit, loaded from that site when you look at one. Not affiliated with Battlestate Games.
+StashPilot downloads all of this when it needs it. None of it is in this repository. The app has the same list under
+Help on the home screen, and names the maker on every map.
+
+| What | From | License |
+| --- | --- | --- |
+| Map drawings | Shebuka and others, [tarkov-dev-svg-maps](https://github.com/the-hideout/tarkov-dev-svg-maps) | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). StashPilot shows one floor at a time and draws names, markers and routes on top |
+| Drawings of The Lab, The Labyrinth and Icebreaker | [tarkov.dev](https://tarkov.dev) | none named |
+| Prices, quests, items and places | [tarkov.dev](https://tarkov.dev) | none named for the data |
+| Key info, and quests that tarkov.dev does not have | text of the [Escape from Tarkov Wiki](https://escapefromtarkov.fandom.com) by its writers | [CC BY-NC-SA](https://www.fandom.com/licensing), shortened |
+| Photos of the maps, pictures of items | the game, loaded from the wiki and tarkov.dev | © Battlestate Games |
+| Views through sights | [eftcompare.com](https://eftcompare.com) by [/user/Drumsmasher17/](https://www.reddit.com/user/Drumsmasher17/) on Reddit | none named |
+
+Some stairs and entrances were looked up on the maps of [re3mr](https://reemr.se).
+
+CC BY-NC-SA means: name the makers, do not earn money with it, and share changes under the same license.
+
+StashPilot is made by a fan and is not affiliated with or endorsed by Battlestate Games. Escape from Tarkov and everything
+from the game are trademarks and copyrights of Battlestate Games and its licensors.
 
 ## License
 
 [GNU General Public License v3.0](LICENSE). You may use, change and share StashPilot. Whoever passes it on, changed or
-not, must include the source code under this same license. It comes without any warranty.
+not, must include the source code under this same license. It comes without any warranty. This license is for StashPilot
+itself. It does not cover the work of others listed above, which keeps its own license.
