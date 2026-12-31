@@ -21,10 +21,9 @@ from ..core import prices, raidshot, scan
 from ..core.debrief import Debrief
 from ..core.keys import API_TTL, WIKI, _values
 from .map_view import Drawing, MapView
-from ..core.guide import DETOUR, PACES
-from ..core.loot import DOCS as DOCUMENTS, MARK, MONEY, NEEDED, Aim, LootBook
+from ..core.loot import MARK, LootBook
 from ..core.planner import Plan, Stop
-from .loot_panel import DETOURS, DOCS, LOOT, QUESTS, LootPanel, OnTheWay, wanted
+from .loot_panel import LootPanel
 from .motion import Button, Hover, Parts, Switch, mix, tool, veil
 from .quest_panels import PlanPanel, QuestPanel
 from .raid_panels import LeaveDialog, RaidList, StepCard
@@ -335,7 +334,6 @@ class MapsPage(QWidget):
     planned = Signal(int, object, str)      # job, Plan, error
     shot_read = Signal(object, object, str)     # the raid it was for, [Shot], error
     got_loot = Signal(object, object, str)      # the QuestBook it is for, LootBook, error
-    aimed = Signal(str)                         # you want to plan around something else: QUESTS, LOOT or DOCS
     recommended = Signal(int, object, str)      # job, Raid or None, error
     ranked = Signal(int, object)                # job, {map: (text, whether it is the best)}
 
@@ -350,7 +348,7 @@ class MapsPage(QWidget):
         self.waiting, self.for_all = lambda goal: [], lambda goal: False      # see StepCard.show_stop
         self.players = lambda: []           # [(id, name, dead)] of your group
         self.needed = lambda: {}            # what your hideout and quests need: {item id: [Use]}
-        self.aim, self.lootbook, self.loading, self.looted, self.ranking = QUESTS, None, None, set(), 0
+        self.lootbook, self.loading, self.looted, self.ranking, self.routed = None, None, set(), 0, False
         self.shared = lambda: ({}, set())   # what the others in your raid have to do and did, see Group.shared
         self.meeting = lambda start: (start, {}, "")        # one start for everyone, see Group.meeting
         self.made = None                    # what the plan of this raid was made of
@@ -362,18 +360,18 @@ class MapsPage(QWidget):
         self.card = StepCard(self.view)
         self.quests = QuestPanel(cfg, save)
         self.mine = RaidList()
-        self.loot, self.way = LootPanel(cfg, save), OnTheWay(cfg, save)
+        self.loot = LootPanel(cfg, save)
+        self.loot.needed = lambda: self.needed()
         self.text = PlanPanel()
         self.text.part, self.text.brief = "route", True
         self.parts = Parts({"route": "Route", "quests": "Quests", "loot": "Loot"})      # what you see beside an opened map
         self.parts.choose("route")
         self.parts.picked.connect(self.show_part)
         self.back = deck(Button("All maps"), "back")
-        self.goals = Parts({QUESTS: "Quests", LOOT: "Loot", DOCS: "Battlepass documents"})
-        self.goals.setToolTip("What the route is for")
-        self.goals.picked.connect(self.aimed)
         self.toggle = deck(Button("Quest list", checkable=True, checked=cfg["quests_list"]), "quests")
         self.toggle.setToolTip("All quests of the game, to tick the ones you have. Sync quests does that for you.")
+        self.looks = deck(Button("Loot", checkable=True), "loot")
+        self.looks.setToolTip("Choose what to see on the maps, and which map has the most of it")
         self.best = look(deck(Button("Select recommended"), "priority", dark=True), "main")
         self.best.setToolTip("Switches on what you can really get done here in one raid,\n"
                              "with your pace and kills from the Plan settings of the Quest Guide")
@@ -400,7 +398,7 @@ class MapsPage(QWidget):
         self.transits.toggled.connect(self.transits_toggled)
         self.view.transits = self.transits.isChecked()
         self.onward = deck(Button("Route options"), "settings")
-        self.onward.setToolTip("Loot on the way, ending at a transit, and two maps in one raid")
+        self.onward.setToolTip("Ending at a transit, and two maps in one raid")
         look(self.onward, "menu")
         self.ending = QWidgetAction(self.onward)        # belongs to the button: the menu is emptied each time
         self.transits.setContentsMargins(0, 0, 0, 0)
@@ -408,7 +406,6 @@ class MapsPage(QWidget):
         inside = QVBoxLayout(room)
         inside.setContentsMargins(14, 8, 14, 8)
         inside.setSpacing(10)
-        inside.addWidget(self.way)
         inside.addWidget(self.transits)
         self.ending.setDefaultWidget(room)
         menu = QMenu(self.onward)
@@ -441,13 +438,13 @@ class MapsPage(QWidget):
         self.hint.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)     # never makes the window wider
         top = QHBoxLayout()
         top.addWidget(self.back)
-        top.addWidget(self.goals)
         top.addSpacing(6)
         top.addWidget(self.hint, 1)
         top.addWidget(self.undo_step)
         top.addWidget(self.onward)
         top.addWidget(self.shot)
         top.addWidget(self.raid)
+        top.addWidget(self.looks)
         top.addWidget(self.toggle)
         self.stack = QStackedWidget()
         self.stack.addWidget(self.grid)
@@ -474,6 +471,7 @@ class MapsPage(QWidget):
         box.addLayout(body, 1)
         self.back.clicked.connect(lambda: self.open(None))
         self.toggle.toggled.connect(self.toggled)
+        self.looks.toggled.connect(self.looks_toggled)
         self.adding.toggled.connect(self.arrange)
         self.raid.clicked.connect(self.raid_clicked)
         self.quests.changed.connect(self.refresh)
@@ -496,8 +494,7 @@ class MapsPage(QWidget):
         self.planned.connect(self.on_planned)
         self.got_loot.connect(self.on_loot)
         self.ranked.connect(self.on_ranked)
-        self.loot.changed.connect(self.refresh)
-        self.way.changed.connect(self.refresh)
+        self.loot.changed.connect(self.loot_changed)
         self.later = QTimer(self, singleShot=True, interval=120)    # several ticks, one plan
         self.later.timeout.connect(self.make_plan)
         self.clock = QTimer(self, interval=1000)
@@ -522,33 +519,25 @@ class MapsPage(QWidget):
         self.show_clock()
 
     # ---- looting
-    def set_aim(self, aim):
-        """What the page is for: your quests, loot or documents. An opened map stays open."""
-        if aim == self.aim:
-            return
-        self.aim = aim
-        if self.in_raid_here():
-            self.now()["aim"] = aim
-        if self.trip and aim != QUESTS:         # loot routes stay on one map
-            self.cancel_trip()
-        self.stop = 0
-        self.adding.setChecked(False)
-        self.arrange()
-        self.load_loot()
-        self.refresh()
-
-    def wants_loot(self):
-        return self.aim != QUESTS or bool(self.cfg["way_loot"])
+    def routing(self):
+        """Whether the route goes past loot"""
+        return self.cfg["loot_route"] and self.loot.any()
 
     def with_quests(self):
-        return self.aim == QUESTS or self.cfg["loot_quests"]
+        return not (self.routing() and self.cfg["loot_only"])
+
+    def wants_loot(self):
+        """Whether the loot has to be known: something is on, or you look at the list"""
+        return self.loot.any(True) or (self.parts.now() == "loot" if self.place else self.looks.isChecked())
 
     def load_loot(self):
         """Gets the loot of all maps, once it is asked for and the maps are there."""
         book = self.quests.book
         if self.lootbook and self.lootbook.book is not book:
             self.lootbook = None
-        self.loot.show_book(self.lootbook, self.place, self.aim)
+        self.loot.show_book(self.lootbook, self.place)
+        if self.place:
+            self.draw_loot()
         if not book or self.lootbook or self.loading is book or not self.wants_loot():
             return
         self.loading = book
@@ -560,6 +549,29 @@ class MapsPage(QWidget):
                 self.got_loot.emit(book, None, str(e) or repr(e))
         threading.Thread(target=work, daemon=True).start()
 
+    def looks_toggled(self, on):
+        if on:
+            self.toggle.setChecked(False)
+        self.load_loot()
+        self.arrange()
+        self.rank()
+
+    def loot_changed(self):
+        """You switched some loot on or off. The route stays as it is when it does not go past loot."""
+        if self.trip and not self.with_quests():        # a route for loot stays on one map
+            self.cancel_trip()
+        if self.routed or self.routing():       # it did, or it does now
+            self.refresh()
+        else:
+            self.load_loot()
+            if not self.place:
+                self.rank()
+
+    def draw_loot(self):
+        book, here = self.lootbook, self.quests.book.places.get(self.place) if self.quests.book else None
+        self.view.show_loot([(*row, here.floor(row[0])) for row in book.layer(self.place, self.loot.goal())]
+                            if book and here and self.loot.any(True) else [])
+
     def on_loot(self, book, found, error):
         if self.loading is book:
             self.loading = None
@@ -570,17 +582,16 @@ class MapsPage(QWidget):
             self.status("Could not load the loot: " + error)
             return
         self.lootbook = found
-        self.loot.show_book(found, self.place, self.aim)
         self.refresh()
 
     def rank(self):
         """Works out what each map gives in your time, for the labels on the cards."""
         self.ranking += 1
         job, book = self.ranking, self.lootbook
-        if self.aim == QUESTS or not book:
+        if not book or not self.loot.any() or not (self.looks.isChecked() or self.cfg["loot_route"]):
             self.on_ranked(job, {})
             return
-        aim, minutes, pace = self.loot.goal(self.needed()), self.cfg["loot_minutes"], self.cfg["guide_pace"]
+        aim, minutes, pace = self.loot.goal(), self.cfg["loot_extra"], self.cfg["guide_pace"]
 
         def work():
             found = {}
@@ -588,15 +599,12 @@ class MapsPage(QWidget):
                 if name in book.spots and job == self.ranking:
                     plan = book.add(Plan(), name, aim, minutes, pace=pace)
                     if plan.loot and plan.loot[0]:
-                        places = sum(len(h.spots) for h in book.hauls(name, aim))
-                        there = sum(len(h.spots) for h in book.hauls(name, aim, {t[3] for s in plan.stops for t in s.tasks}))
-                        found[name] = plan.loot[1] / (plan.loot[2] + AROUND), (
-                            f"about {plan.loot[1] / 1e6:.1f}M ₽" if aim.what == MONEY else
-                            f"{places - there} of {places} place{'s' * (places != 1)}") + f", {plan.loot[2]:.0f} min"
+                        found[name] = plan.loot[1] / (plan.loot[2] + AROUND), \
+                            f"{plan.loot[0]} stop{'s' * (plan.loot[0] != 1)} in {plan.loot[2]:.0f} min"
             top = max((v for name, (v, _) in found.items() if name not in LOCKED), default=0)
             try:
                 self.ranked.emit(job, {name: (found[name][1], found[name][0] == top and name not in LOCKED) if name in found else
-                                       ("nothing known", False) for name in self.grid.cards})
+                                       ("none here", False) for name in self.grid.cards})
             except RuntimeError:        # the window is closed
                 pass
         threading.Thread(target=work, daemon=True).start()
@@ -608,17 +616,14 @@ class MapsPage(QWidget):
 
     def loot_text(self):
         """How much loot the route takes in, above the plan"""
-        if not self.wants_loot():
+        if not self.routing():
             return ""
         if not self.lootbook:
             return "<p style='margin:3px 0'>Loading the loot…</p>"
-        n, value, minutes = self.plan.loot or (0, 0, 0) if self.plan else (0, 0, 0)
+        n, _, minutes = self.plan.loot or (0, 0, 0) if self.plan else (0, 0, 0)
         if not n:
-            return "<p style='margin:3px 0'>No loot of this kind " + (
-                "is known on this map.</p>" if self.aim != QUESTS else "lies near your route. Try a bigger detour.</p>")
-        money = self.aim == LOOT and self.cfg["loot_what"] == MONEY or self.aim == QUESTS and self.cfg["way_loot"] == MONEY
-        return f"<p style='margin:3px 0'><b style='color:#f5c542'>{n} loot stop{'s' * (n != 1)}</b>" + (
-            f", worth about {value / 1000:,.0f}k ₽" if money else "") + f". The whole route takes about {minutes:.0f} minutes" + (
+            return "<p style='margin:3px 0'>Your loot is not on this map, or it takes more time than you gave it.</p>"
+        return f"<p style='margin:3px 0'><b style='color:#f5c542'>{n} loot stop{'s' * (n != 1)}</b>. The whole route takes about {minutes:.0f} minutes" + (
             "." if self.start else ", from its first step. Click your spawn to begin there.") + "</p>"
 
     def arrange(self, _=None):
@@ -630,8 +635,6 @@ class MapsPage(QWidget):
             if old:
                 old.lift()
         self.back.setVisible(opened)
-        self.goals.choose(self.aim)
-        self.goals.setVisible(not opened)           # you chose that before you opened the map
         self.hint.setText(f"<b style='font-size: 17px'>{self.place}</b>&nbsp;&nbsp; " + (
                               "<span style='color:#f5c542'>Where did you spawn? Click the nearest blue ?</span>" + (
                                   " Your extracts are set." if self.exits else "")
@@ -640,40 +643,38 @@ class MapsPage(QWidget):
                               if self.ahead() else
                               "In the game: O twice, then the screenshot key. Then “Raid screenshot”."
                               if self.in_raid_here() and not (self.start and self.exits) else
-                              {LOOT: "Loot route", DOCS: "Battlepass documents"}.get(self.aim, ""))
+                              "")
                           if opened else "<b>Pick a map</b> to see your route"
-                          if self.aim == QUESTS and self.quests.active() else
-                          "Press <b>Sync quests</b> to get your quests from the game, then pick a map" if self.aim == QUESTS else
-                          "<b>Choose what you want</b> on the right, then pick a map")
-        looting = self.aim != QUESTS
-        self.toggle.setVisible(not opened and not looting)
-        self.way.setVisible(not looting)
+                          if self.quests.active() or self.looks.isChecked() else
+                          "Press <b>Sync quests</b> to get your quests from the game, then pick a map")
+        for b in (self.toggle, self.looks):
+            b.setVisible(not opened)
         self.show_trip()
-        quests = self.with_quests()
-        for key, on in (("loot", looting), ("quests", quests)):
-            self.parts.buttons[key].setVisible(on)
+        self.parts.buttons["quests"].setVisible(self.with_quests())
         if not self.parts.buttons[self.parts.now()].isVisibleTo(self.parts):
             self.parts.choose("route")
         part = self.parts.now() if opened else ""
         self.parts.setVisible(opened)
-        self.adding.setVisible(part == "quests" and not looting)
-        self.best.setVisible(part == "quests" and not looting and not self.adding.isChecked() and bool(self.shown()))
+        self.adding.setVisible(part == "quests")
+        self.best.setVisible(part == "quests" and not self.adding.isChecked() and bool(self.shown()))
         self.adding.setText("Back to the quests of this raid" if self.adding.isChecked() else "Add quests")
         deck(self.adding, "back" if self.adding.isChecked() else "add")
-        for w, on in ((self.loot, part == "loot" if opened else looting),
-                      (self.quests, not looting and (part == "quests" and self.adding.isChecked() if opened else self.toggle.isChecked())),
+        for w, on in ((self.loot, part == "loot" if opened else self.looks.isChecked()),
+                      (self.quests, part == "quests" and self.adding.isChecked() if opened else self.toggle.isChecked()),
                       (self.mine, part == "quests" and not self.adding.isChecked()), (self.text, part == "route")):
             if not on:
                 w.hide()                # first, or both would need room for a moment
             else:
                 w.show()
-        self.side.setVisible(opened or looting or self.toggle.isChecked())
+        self.side.setVisible(opened or self.looks.isChecked() or self.toggle.isChecked())
         self.show_undo()
         self.show_clock()
 
     def show_part(self, part):
         """The part of the plan to see beside the map"""
         self.parts.choose(part)
+        if part == "loot":
+            self.load_loot()
         self.arrange()
 
     def count_parts(self):
@@ -684,6 +685,8 @@ class MapsPage(QWidget):
 
     def toggled(self, on):
         self.cfg["quests_list"] = on
+        if on:
+            self.looks.setChecked(False)
         self.arrange()
         self.save()
 
@@ -710,7 +713,7 @@ class MapsPage(QWidget):
         menu, book, r = self.onward.menu(), self.quests.book, self.now()
         menu.clear()
         menu.addAction(self.ending)
-        if not book or self.place not in book.places or self.ahead() or self.aim != QUESTS:
+        if not book or self.place not in book.places or self.ahead() or not self.with_quests():
             return
         menu.addSeparator()
         menu.addAction("Go on to another map in the same raid:").setEnabled(False)
@@ -838,10 +841,9 @@ class MapsPage(QWidget):
         self.text.say("Working out the route…" if place and self.quests.book else "")
         self.card.hide()
         self.adding.setChecked(False)
-        self.show_part("quests" if place and self.aim == QUESTS and self.quests.book and not any(
+        self.show_part("quests" if place and not self.routing() and self.quests.book and not any(
             place in q.maps or not q.maps for q in self.quests.book.quests if q.id in self.quests.active()) else "route")
         self.quests.show_place(place)
-        self.loot.show_book(self.lootbook, place, self.aim)
         if place:
             self.view.open(place.lower().replace(" ", "-"))
             self.view.show_plan(Plan(), [], None)
@@ -1171,6 +1173,7 @@ class MapsPage(QWidget):
         if not book or self.place not in book.places:
             return
         place, end, have = self.place, self.end, self.exits
+        self.routed = self.routing()
         transits, to = self.transits.isChecked(), self.target()
         mine, finished = self.quests.active() - set(self.off()), self.finished()
         if to:
@@ -1181,11 +1184,9 @@ class MapsPage(QWidget):
             extra = self.add_theirs(mine, finished)
         own = mine, (finished - set(r["done"]) if r else set(finished)) | skip     # what to bring is only for your own quests
         finished = finished | skip | self.not_theirs(mine | extra, mine)
-        found, minutes, only = self.lootbook, 0, self.aim != QUESTS
-        if found and self.wants_loot():
-            aim = self.loot.goal(self.needed()) if only else self.loot.documents() if self.cfg["way_loot"] == DOCUMENTS else \
-                wanted(self.needed()) if self.cfg["way_loot"] == NEEDED else Aim(self.cfg["way_loot"])
-            minutes = self.cfg["loot_minutes"] if only else DETOURS.get(self.cfg["way_detour"], 7)
+        found, minutes = self.lootbook, 0
+        if found and self.routing():
+            aim, minutes = self.loot.goal(), self.cfg["loot_extra"]
         if not self.with_quests():
             mine, extra = set(), set()
         gone = skip | self.looted if r else skip        # loot that is not there any more
@@ -1220,8 +1221,7 @@ class MapsPage(QWidget):
                     plan.later = book.plan(to, there, known, route=False)
                     book.add_later(plan, plan.later, to)
                 if minutes:
-                    left = minutes - plan.length * DETOUR / PACES.get(pace, 2) / 60 if only and plan.stops else minutes
-                    found.add(plan, place, aim, max(1, left), here, pace, end, have, transits, gone)
+                    found.add(plan, place, aim, minutes, here, pace, end, have, transits, gone)
                 if path:
                     been = []
                     for goal, spot, *task in path:
@@ -1291,7 +1291,7 @@ class MapsPage(QWidget):
         if self.plan:
             self.view.show_plan(self.plan, self.quests.book.places[self.place].exits, self.start,
                                 self.stop, self.finished(), self.exits,
-                                self.quests.book.places[self.place].spawns if self.asking() else ())
+                                self.quests.book.places[self.place].spawns if self.asking() else (), self.quests.book.places[self.place].asks)
         if self.stop:
             self.card.show_stop(self.stop, len(self.plan.stops), self.plan.stops[self.stop - 1].tasks,
                                 self.finished(), self.plan.links, self.waiting, self.for_all,
@@ -1430,7 +1430,7 @@ class MapsPage(QWidget):
             if self.ahead():            # the raid begins on the first map
                 self.show_leg(0)
             self.cfg["raid"] = dict(mode=self.quests.mode, place=self.place, since=time.time(), done=[], path=[], theirs={}, mine=[], skip=[], hide=[],
-                                    to=self.target(), aim=self.aim, had=list(self.quests.saved("quests_steps")))
+                                    to=self.target(), had=list(self.quests.saved("quests_steps")))
             self.looted = set()
             self.show_part("route")
             self.remember()         # a start you clicked before

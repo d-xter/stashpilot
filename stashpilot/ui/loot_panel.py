@@ -1,17 +1,50 @@
-"""What to loot: the choices beside the map when you plan around loot, and the loot stops that a quest route takes along."""
-from PySide6.QtCore import QStringListModel, Qt, Signal
-from PySide6.QtWidgets import (QComboBox, QCompleter, QHBoxLayout, QLabel, QLineEdit, QSpinBox, QVBoxLayout,
-                               QWidget)
+"""What to show and collect: one switch for each kind of loot, the same on every map. The route can go past it too."""
+from PySide6.QtCore import QRectF, QSize, QStringListModel, Qt, Signal
+from PySide6.QtGui import QPainter, QPen
+from PySide6.QtWidgets import (QCompleter, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QSpinBox,
+                               QVBoxLayout, QWidget)
 
 from ..core import loot
-from .motion import Check, Switch
-from .theme import icon, picture
+from .motion import WHITE, Button, Check, Hover, Switch, mix
+from .theme import BLUE, DIM, EDGE, PANEL, RAISED, SOFT, TEXT, deck, icon, look
 
-WHAT = {"The most valuable loot": loot.MONEY, "What my hideout and quests need": loot.NEEDED,
-        "One kind of container": loot.BOX, "One item": loot.ITEM}
-ON_THE_WAY = {"No loot": "", "Valuable loot": loot.MONEY, "What I need": loot.NEEDED, "Battlepass documents": loot.DOCS}
-DETOURS = {"Small detour": 3, "Some detour": 7, "Big detour": 15}      # minutes it may cost
-QUESTS, LOOT, DOCS = "quests", "loot", "docs"           # what the map page is for: chosen above the maps
+ABOUT = {loot.MONEY: "Loose spots where the most expensive things can lie, like a graphics card or a LEDX",
+         loot.NEEDED: "The best places for things that your hideout and quests still take. Set your levels in Build, Hideout and sync your quests.",
+         loot.DOCS: "Where the documents for the Battlepass can lie. Below you can untick the ones you have enough of.",
+         loot.KEYS: "Loose spots where mostly keys lie",
+         "bosses": "Where they can appear, with the chance", "mines": "The middle of each minefield. The route goes around them.",
+         "snipers": "The middle of each area where a sniper shoots at you", "locks": "Point at one on the map to see its key",
+         "cabinet": "Called Drawer on some sites", "cache": "In the ground, and barrels that are buried"}
+
+
+class Pick(Hover, QPushButton):
+    """One kind of loot: its icon, its name, and how many there are."""
+
+    def __init__(self, kind):
+        super().__init__(loot.KINDS[kind], checkable=True)
+        self.sign, self.count = f"loot_{kind}", 0
+        self.setCursor(Qt.PointingHandCursor)
+        self.setToolTip(ABOUT.get(kind, ""))
+        self.toggled.connect(lambda on: self.glide("on", on, 160))
+
+    def sizeHint(self):
+        return QSize(190, 32)
+
+    minimumSizeHint = sizeHint
+
+    def paintEvent(self, _):
+        p, hover, on = QPainter(self), self.at("hover"), self.at("on")
+        p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
+        box = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        p.setPen(QPen(mix(mix(EDGE, SOFT, 0.5 * hover), BLUE, max(on, float(self.hasFocus()))), 1))
+        p.setBrush(mix(mix(PANEL, RAISED, hover), mix(PANEL, BLUE, 0.25), on))
+        p.drawRoundedRect(box, 6, 6)
+        icon(self.sign, mix(SOFT, BLUE, on).name()).paint(p, 8, 7, 18, 18)
+        p.setFont(self.font())
+        p.setPen(mix(TEXT, WHITE, max(hover, on)))
+        p.drawText(box.adjusted(33, 0, -8, 0), Qt.AlignVCenter | Qt.AlignLeft, self.text())
+        p.setPen(mix(DIM, TEXT, on))
+        p.drawText(box.adjusted(33, 0, -9, 0), Qt.AlignVCenter | Qt.AlignRight, str(self.count))
 
 
 class LootPanel(QWidget):
@@ -19,14 +52,15 @@ class LootPanel(QWidget):
 
     def __init__(self, cfg, save):
         super().__init__()
-        self.cfg, self.save, self.book, self.place, self.aim, self.ids = cfg, save, None, None, LOOT, {}
+        self.cfg, self.save, self.book, self.place, self.ids, self.counted = cfg, save, None, None, {}, None
+        self.needed = lambda: {}            # what your hideout and quests need: {item id: [Use]}
         self.filling = False
         self.title = QLabel(wordWrap=True)
-        self.what = QComboBox()
-        self.what.addItems(WHAT)
-        self.what.setCurrentText(next((k for k, v in WHAT.items() if v == cfg["loot_what"]), ""))
-        self.box = QComboBox()
-        self.item = QLineEdit(placeholderText="Type the name of an item…", clearButtonEnabled=True)
+        self.best, self.none = deck(Button("Best loot"), "loot"), deck(Button("Clear"), "close")
+        self.best.setToolTip("Switches on what is worth the most: " + ", ".join(loot.KINDS[k].lower() for k in loot.BEST))
+        self.best.clicked.connect(lambda: self.choose(loot.BEST))
+        self.none.clicked.connect(lambda: self.choose([]))
+        self.item = QLineEdit(placeholderText="Search one item…", clearButtonEnabled=True, text=cfg["loot_item"])
         self.item.addAction(icon("search"), QLineEdit.LeadingPosition)
         self.names = QStringListModel(self)
         found = QCompleter(self.names, self)
@@ -34,168 +68,160 @@ class LootPanel(QWidget):
         found.setFilterMode(Qt.MatchContains)
         found.setMaxVisibleItems(12)
         self.item.setCompleter(found)
+        self.where = QLabel(wordWrap=True)
         self.papers, self.ticks = QWidget(), {}
         self.rows = QVBoxLayout(self.papers)
-        self.rows.setContentsMargins(0, 0, 0, 0)
+        self.rows.setContentsMargins(10, 2, 0, 2)
         self.rows.setSpacing(4)
-        self.minutes = QSpinBox(minimum=3, maximum=60, singleStep=5, suffix=" minutes", value=cfg["loot_minutes"])
-        self.minutes.setToolTip("How long the route may take, with the walking pace that you set in the Quest Guide.\n"
-                                "Fights and locked doors are not in it.")
-        self.also = Switch("Do my quests of this map too", checked=cfg["loot_quests"])
-        self.also.setToolTip("Your quests come first, loot fills the time that is left")
-        self.note = QLabel(wordWrap=True)
-        time = QHBoxLayout()
-        time.addWidget(QLabel("Time for the route:"))
-        time.addWidget(self.minutes)
-        time.addStretch()
+
+        inside, self.picks, self.groups = QWidget(), {}, []
+        column = QVBoxLayout(inside)
+        column.setContentsMargins(0, 0, 4, 0)
+        column.setSpacing(6)
+        for name, kinds in (("Containers", loot.BOXES), ("Lying around", loot.LYING), ("Also on the map", loot.PLACES)):
+            head, grid = QLabel(f"<b>{name}</b>"), QGridLayout()
+            grid.setSpacing(6)
+            head.setContentsMargins(0, 8 * bool(self.groups), 0, 0)
+            column.addWidget(head)
+            column.addLayout(grid)
+            self.groups.append((head, grid, list(kinds)))
+            for kind in kinds:
+                self.picks[kind] = Pick(kind)
+                self.picks[kind].toggled.connect(self.setting)
+            if kinds is loot.LYING:
+                for w in (self.papers, self.item, self.where):
+                    column.addWidget(w)
+        column.addStretch()
+        scroll = QScrollArea(widgetResizable=True, frameShape=QFrame.NoFrame, horizontalScrollBarPolicy=Qt.ScrollBarAlwaysOff)
+        scroll.setWidget(inside)
+        scroll.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget {background: transparent}")
+
+        self.route = Switch("Route past this loot", checked=cfg["loot_route"])
+        self.minutes = QSpinBox(minimum=3, maximum=60, singleStep=5, prefix="up to ", suffix=" min", value=cfg["loot_extra"])
+        self.minutes.setToolTip("How much time the loot may take, on top of your quests.\n"
+                                "It counts with the walking pace that you set in the Quest Guide, without fights.")
+        self.only = Switch("Leave out my quests", checked=cfg["loot_only"])
+        self.only.setToolTip("For a raid that is only about loot")
+        foot = look(QFrame(), "card")
+        lines = QGridLayout(foot)
+        lines.setContentsMargins(12, 9, 12, 9)
+        lines.addWidget(self.route, 0, 0)
+        lines.addWidget(self.minutes, 0, 1, Qt.AlignRight)
+        lines.addWidget(self.only, 1, 0, 1, 2)
+
+        top = QHBoxLayout()
+        top.addWidget(self.title, 1)
+        top.addWidget(self.best)
+        top.addWidget(self.none)
         box = QVBoxLayout(self)
         box.setContentsMargins(0, 0, 0, 0)
-        for w in (self.title, self.what, self.box, self.item, self.papers):
-            box.addWidget(w)
-        box.addLayout(time)
-        box.addWidget(self.also)
-        box.addWidget(self.note)
-        box.addStretch()
-        self.what.currentIndexChanged.connect(self.setting)
-        self.box.activated.connect(self.setting)
-        self.item.editingFinished.connect(self.setting)
-        found.activated.connect(lambda _: self.setting())
+        box.addLayout(top)
+        box.addWidget(scroll, 1)
+        box.addWidget(foot)
+        self.item.editingFinished.connect(self.searched)
+        self.item.textChanged.connect(lambda text: text or self.searched())
+        found.activated.connect(lambda _: self.searched())
         self.minutes.valueChanged.connect(self.setting)
-        self.also.toggled.connect(self.setting)
+        self.route.toggled.connect(self.setting)
+        self.only.toggled.connect(self.setting)
         self.arrange()
+
+    def choose(self, kinds):
+        self.cfg["loot_show"] = list(kinds)
+        self.filling = True
+        if not kinds:
+            self.cfg["loot_item"] = ""
+            self.item.clear()
+        self.filling = False
+        self.tell()
+
+    def searched(self):
+        if not self.filling and self.item.text() != self.cfg["loot_item"]:      # leaving the field is no change
+            self.cfg["loot_item"] = self.item.text()
+            self.tell()
 
     def setting(self, *_):
         if self.filling:
             return
-        before = self.item.property("asked")
-        self.cfg.update(loot_what=WHAT[self.what.currentText()], loot_minutes=self.minutes.value(),
-                        loot_quests=self.also.isChecked(), loot_docs_off=[k for k, t in self.ticks.items() if not t.isChecked()])
-        if self.box.currentData():
-            self.cfg["loot_box"] = self.box.currentData()
-        self.cfg["loot_item"] = self.item.text()
+        self.cfg.update(loot_show=[k for k, b in self.picks.items() if b.isChecked()], loot_extra=self.minutes.value(),
+                        loot_route=self.route.isChecked(), loot_only=self.only.isChecked(),
+                        loot_docs_off=[k for k, t in self.ticks.items() if not t.isChecked()] if self.ticks else self.cfg["loot_docs_off"])
+        self.tell()
+
+    def tell(self):
         self.save()
         self.arrange()
-        if self.sender() is not self.item or before != self.item.text():     # leaving the field is no change
-            self.item.setProperty("asked", self.item.text())
-            self.changed.emit()
+        self.changed.emit()
 
-    def show_book(self, book, place, aim):
-        """book: LootBook or None while it is loading"""
+    def show_book(self, book, place):
+        """book: LootBook or None while it is loading. place: the opened map or None"""
         new = book is not self.book
-        self.book, self.place, self.aim = book, place, aim
-        self.filling = True
+        self.book, self.place = book, place
         if book and new:
-            here = {i for spots in book.spots.values() for s in spots for i in s.items}
             self.ids = {}
-            for i in here:
+            for i in {i for spots in book.spots.values() for s in spots for i in s.items}:
                 self.ids.setdefault(book.name(i), []).append(i)
             self.names.setStringList(sorted(self.ids))
-            self.item.setText(self.cfg["loot_item"])
-            self.item.setProperty("asked", self.item.text())
             for t in self.ticks.values():
                 self.rows.removeWidget(t)
                 t.deleteLater()
             self.ticks = {}
             for kind in sorted(book.kinds):
-                t = self.ticks[kind] = Check(checked=kind not in self.cfg["loot_docs_off"])
+                t = self.ticks[kind] = Check(kind, checked=kind not in self.cfg["loot_docs_off"])
+                t.setToolTip("Lies on " + ", ".join(name for name in book.spots if kind in book.papers_on(name)))
                 t.toggled.connect(self.setting)
                 self.rows.addWidget(t)
-        if book:
-            some = {}
-            for name in [place] if place else book.spots:
-                for box, n in book.boxes(name):
-                    some[box] = some.get(box, 0) + n
-            self.box.clear()
-            for box, n in sorted(some.items(), key=lambda b: -b[1]):
-                self.box.addItem(f"{box}  ({n})", box)
-            self.box.setCurrentIndex(max(0, self.box.findData(self.cfg["loot_box"])))
-            for kind, t in self.ticks.items():
-                on = book.papers_on(place).get(kind, 0) if place else 0
-                where = [name for name in book.spots if kind in book.papers_on(name)]
-                t.setText(f"{kind}: {on} places here" if on else kind if not place else f"{kind}: not on this map")
-                t.setToolTip("Lies on " + ", ".join(where))
-                t.setStyleSheet("" if on or not place else "color: #6e7c86")
-        self.filling = False
         self.arrange()
 
     def arrange(self):
-        docs, what = self.aim == DOCS, self.cfg["loot_what"]
-        self.title.setText("<span style='font-size: 17px'><b>{}</b></span><br>{}".format(*(
-            ("Battlepass documents", "Untick the ones you do not need any more." + ("" if self.place else " The yellow label is the quickest map for the rest.")) if docs else
-            ("What are you looking for?", "The yellow label is the map that gives the most for your time." if not self.place else
-             "The route takes in as much of it as fits in your time."))))
-        self.what.setVisible(not docs)
-        self.box.setVisible(not docs and what == loot.BOX)
-        self.item.setVisible(not docs and what == loot.ITEM)
-        self.papers.setVisible(docs)
+        """Shows the kinds that are on this map, with how many there are."""
+        self.title.setText("<span style='font-size: 15px'><b>{}</b></span>".format("Show on the map" if self.place else "Loot on all maps"))
+        self.title.setToolTip("" if self.place else "Your choice is the same on every map")
+        aim = self.goal(every=True)
+        now = id(self.book), self.place, repr(aim)
+        if self.book and now != self.counted:
+            self.counted, count = now, self.book.counts(self.place, aim)
+            for head, grid, kinds in self.groups:
+                here = [k for k in kinds if count[k] or k == loot.NEEDED]
+                for k in kinds:
+                    grid.removeWidget(self.picks[k])
+                    self.picks[k].count = count[k]
+                    self.picks[k].setVisible(k in here)
+                for n, k in enumerate(here):
+                    grid.addWidget(self.picks[k], n // 2, n % 2)
+                head.setVisible(bool(here))
+        self.filling = True
+        for k, b in self.picks.items():
+            b.setChecked(k in self.cfg["loot_show"])
+            b.update()
+        self.filling = False
+        self.none.setEnabled(self.any(True))
+        self.papers.setVisible(loot.DOCS in self.cfg["loot_show"] and bool(self.ticks))
+        here = self.book.papers_on(self.place) if self.book and self.place else self.ticks
+        for kind, t in self.ticks.items():
+            t.setVisible(kind in here)
+        self.minutes.setEnabled(self.route.isChecked())
+        self.only.setEnabled(self.route.isChecked())
         text = ""
-        if docs and self.book:
-            text = f"Season {self.book.season}. Each place can hold a document, but not in every raid."
-            if self.book.old:
-                text += (" The exact places of this season are not published yet. The wiki names the same maps for it as "
-                         "for the season before, so these are the places of that season.")
-        elif what == loot.ITEM and self.book:
-            ids = self.ids.get(self.item.text(), [])
+        if self.cfg["loot_item"] and self.book:
             count = {}
-            for i in ids:
+            for i in self.ids.get(self.cfg["loot_item"], []):
                 for name, n in self.book.where(i):
                     count[name] = count.get(name, 0) + n
             text = "Places: " + ", ".join(f"{name} {n}" for name, n in sorted(count.items(), key=lambda c: -c[1])) if count else \
                 "Pick an item from the list that appears while you type. Items that only lie in containers are not in it."
-        elif what == loot.NEEDED:
-            text = "Only things that lie loose. Set your levels in Stash, Hideout and sync your quests to fill this list."
-        elif what == loot.MONEY:
-            text = "What a place is worth is an estimate, to compare places. Some may be behind a locked door."
-        self.note.setText(f"<span style='color:#a8b2bb'>{text}</span>")
+        self.where.setText(f"<span style='color:#a8b2bb'>{text}</span>")
+        self.where.setVisible(bool(text))
 
-    def goal(self, needed):
-        """What to search for. needed: {item id: [Use]}. -> Aim"""
-        if self.aim == DOCS:
-            return self.documents()
-        what = self.cfg["loot_what"]
-        if what == loot.NEEDED:
-            return wanted(needed)
-        if what == loot.ITEM:
-            return loot.Aim(what, dict.fromkeys(self.ids.get(self.cfg["loot_item"], []), 1))
-        return loot.Aim(what, box=self.cfg["loot_box"])
+    def any(self, places=False):
+        """Whether some loot is on. places: doors, bosses and so on count too"""
+        return bool(self.cfg["loot_item"]) or any(places or k not in loot.PLACES for k in self.cfg["loot_show"])
 
-    def documents(self):
-        return loot.Aim(loot.DOCS, {k: 1 for k in self.book.kinds if k not in self.cfg["loot_docs_off"]})
-
-
-def wanted(needed):
-    """What your hideout and quests need, the things you can use now first. -> Aim"""
-    return loot.Aim(loot.NEEDED, {i: 1.5 if any(u.soon for u in uses) else 1 for i, uses in needed.items()})
-
-
-class OnTheWay(QWidget):
-    """In the route options: whether the route also goes past loot."""
-    changed = Signal()
-
-    def __init__(self, cfg, save):
-        super().__init__()
-        self.cfg, self.save = cfg, save
-        self.what, self.detour = QComboBox(), QComboBox()
-        self.what.addItems(ON_THE_WAY)
-        self.what.setCurrentText(next((k for k, v in ON_THE_WAY.items() if v == cfg["way_loot"]), "No loot"))
-        self.detour.addItems(DETOURS)
-        self.detour.setCurrentText(cfg["way_detour"])
-        for name, n in DETOURS.items():
-            self.detour.setItemData(self.detour.findText(name), f"At most {n} minutes longer", Qt.ToolTipRole)
-        self.what.setToolTip("Adds loot stops to the route of your quests. The order of your quests stays the same.")
-        self.detour.setToolTip("Small: at most 3 minutes longer. Some: 7. Big: 15.")
-        row = QHBoxLayout(self)
-        row.setContentsMargins(0, 0, 0, 0)
-        row.addWidget(picture("loot"))
-        row.addWidget(QLabel("On the way:"))
-        row.addWidget(self.what, 1)
-        row.addWidget(self.detour, 1)
-        self.detour.setEnabled(bool(cfg["way_loot"]))       # not hidden: the menu that this is in would not grow with it
-        self.what.currentIndexChanged.connect(self.setting)
-        self.detour.currentIndexChanged.connect(self.setting)
-
-    def setting(self):
-        self.cfg.update(way_loot=ON_THE_WAY[self.what.currentText()], way_detour=self.detour.currentText())
-        self.detour.setEnabled(bool(self.cfg["way_loot"]))
-        self.save()
-        self.changed.emit()
+    def goal(self, every=False):
+        """What you are after. every: as if everything is on. -> Aim"""
+        items = tuple(sorted(self.ids.get(self.cfg["loot_item"], ())))
+        on = [k for k in loot.KINDS if every or k in self.cfg["loot_show"] or k == loot.ITEM and items]
+        # the things you can use now count more
+        needs = {i: 1 if any(u.soon for u in uses) else 0.3 for i, uses in sorted(self.needed().items())} if loot.NEEDED in on else {}
+        papers = tuple(k for k in sorted(self.book.kinds) if k not in self.cfg["loot_docs_off"]) if self.book else ()
+        return loot.Aim(tuple(on), needs, papers, items)

@@ -74,10 +74,17 @@ HELP = {
         "you found and getting out alive. Add what you did not mark, like kills, and save."], [
         "In a raid with your group everyone gets the same map: the quests that only others have are blue. Everyone presses "
         "<b>Enter raid</b> on the same map, and one raid screenshot is enough for all of you.",
+        "The route ends at an exit where you can just walk out, if there is one. A hollow exit asks something, like no backpack, an ice pick, a key or "
+        "a flare. Point at it to see what. Click it to end there anyway, and what you need comes on the <b>Bring</b> list.",
         "The route finishes one area before it goes to the next, even when that is a little longer.",
         "A blue line runs under the ground. The route only changes level at real entrances, and names them.",
-        "Above the maps you can also choose a route past <b>loot</b> or <b>Battlepass documents</b>.",
-        "<b>Route options</b> adds loot on the way, with a detour as big as you allow. It also plans two maps in one raid, or lets the route end at a transit.",
+        "<b>Loot</b>, beside the map: switch on what you want to see, like filing cabinets, supply crates, locked doors or bosses. Point at a "
+        "mark to see what it is. A number means there are more close together: click it to zoom in.",
+        "<b>Route past this loot</b> takes it into your route, in the time you give it. <b>Leave out my quests</b> makes a raid that is only about loot.",
+        "<b>Loot</b> above the maps shows how much there is on each map. Yellow is the best map for what you switched on.",
+        "It is known where loot can lie, not how often it does. Some is behind a locked door, and the route does not know which.",
+        "The places of the newest Battlepass documents are not published yet. The places of the season before are used until they are.",
+        "<b>Route options</b> plans two maps in one raid, or lets the route end at a transit.",
         "Of the quests that need their own weapon or armor, only one can be on at a time.",
         "The route goes around deep water, minefields and fences on the map. Rocks, hills and closed buildings are not taken into account, so look where you walk."]),
     "guide": ("Quest Guide", "Works out which raids and quests bring you the furthest.", [
@@ -110,22 +117,6 @@ HELP = {
         "Parts that a quest unlocks only count when you completed it, so sync your quests.",
         "Without a budget it takes the best, not the cheapest. A budget often gives nearly the same gun for much less.",
         "Ergonomics over 100 do nothing in the game, so it trades them for less recoil."]),
-    "loot": ("Loot routes", "Plans a raid around loot instead of quests.", [
-        "Choose what you want: the most valuable loot, what your hideout and quests need, one kind of container or one item.",
-        "Set how much time the route may take.",
-        "Each map shows what it gives in that time. Yellow is the best one. Open a map for the route.",
-        "Click your spawn to start there.", RAID], [
-        "Tick <b>Do my quests of this map too</b> to do both in one raid.",
-        "What a place is worth is an estimate: it is known what can lie there, not how often it does.",
-        "Some loot is behind a locked door. The route does not know which."]),
-    "docs": ("Battlepass documents", "The quickest round past the places where Battlepass documents lie.", [
-        "Untick the documents you do not need any more.",
-        "Each map shows how many places you pass in your time. Yellow is the quickest map.",
-        "Open a map, click your spawn and follow the steps.", RAID], [
-        "The places are fixed, but there is not a document at every place in every raid.",
-        "The exact places of season 2 are not published yet. The wiki names the same maps for both seasons, so the places of season 1 "
-        "are used until they are. Icebreaker and End of the Line have documents too, but nobody published where.",
-        "In Maps, <b>Route options</b> can add these places to the route of your quests."]),
 }
 
 

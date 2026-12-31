@@ -422,7 +422,7 @@ class Guide:
 
     def choose(self, state, place, jobs, o, path):
         spot = self.book.places[place]
-        exits = [s for n, s in spot.exits if not planner.SPECIAL_EXIT.search(n)] or [s for _, s in spot.exits]
+        exits = [s for _, s in self.book.exits(place, None, None, True)]
         speed, limit = PACES.get(o.pace, 2) * 60 / DETOUR, max(12, (spot.minutes or 40) * USABLE)
         far = spot.metres
         out = lambda p: min((far(p, e) for e in exits), default=0)

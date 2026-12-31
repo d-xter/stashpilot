@@ -283,6 +283,13 @@ class QuestPanel(QWidget):
         self.save()
 
 
+def packing(plan):
+    """What to bring, with what the exit takes. -> [(text, ids of which one is enough, for what)]"""
+    known = {i for _, ids, _ in plan.bring for i in ids}
+    return plan.bring + [(text, ids, [f"getting out at {plan.end[0]}"]) for text, ids in (plan.asks.bring if plan.asks and plan.end else ())
+                         if not known & set(ids)]
+
+
 class PlanPanel(QTextBrowser):
     """What to bring and where to go, as text."""
     stop_clicked = Signal(int)
@@ -349,24 +356,28 @@ class PlanPanel(QTextBrowser):
         if part == "why":
             plan = Plan()
         fold = lambda key, more="Show": f"&nbsp; <a style='color:#5eb3ff' href='fold:{key}'>{'Hide' if key in self.unfolded else more}</a>"
-        if self.brief and plan.bring:
+        bring, ask = packing(plan), plan.asks
+        no = f", <span style='color:#f5c542'>no {e(ask.leave)}</span> {small('to get out')}" if ask and ask.leave else ""
+        if self.brief and bring:
             if "bring" in self.unfolded:
                 out.append("<h3>Bring</h3>")
             elif skip:                          # in a raid it is too late for that
-                out.append(f"<p style='margin:6px 0'>{small(f'Things to bring: {len(plan.bring)}')} {fold('bring')}</p>")
+                out.append(f"<p style='margin:6px 0'>{small(f'Things to bring: {len(bring)}')} {fold('bring')}</p>")
             else:
                 out.append("<h3>Bring</h3><p style='margin:3px 0'>" + ", ".join(
-                    f"<span style='color:#70d67a'>✓ {e(text)}</span>" if owned & set(ids) else e(text) for text, ids, _ in plan.bring)
+                    f"<span style='color:#70d67a'>✓ {e(text)}</span>" if owned & set(ids) else e(text) for text, ids, _ in bring)
+                    + no
                     + f" {fold('bring', 'Details')}</p>")
-        if part == "bring" and not plan.bring:
-            out.append("<p style='margin:3px 0'>Nothing special. Your normal gear is enough.</p>")
-        if plan.bring and (part in ("", "bring") or self.brief and "bring" in self.unfolded):
+        if part == "bring" and not bring:
+            out.append("<p style='margin:3px 0'>Nothing special. Your normal gear is enough.</p>" if not no else f"<p style='margin:3px 0'>{no[2:]}</p>")
+        if bring and (part in ("", "bring") or self.brief and "bring" in self.unfolded):
             out += [] if part else ["<h3>Bring</h3>"]
-            for text, ids, quests in plan.bring:
+            for text, ids, quests in bring:
                 have = bool(owned & set(ids))
                 out.append(f"<p style='margin:3px 0'>{'<b style=color:#70d67a>✓</b>' if have else '•'} "
                            f"<b>{e(text)}</b>{small(note) if have else ''}"
                            f"<br>{small('for ')}{', '.join(map(quest, quests))}</p>")
+            out += [f"<p style='margin:3px 0'>• {no[2:]}</p>"] * bool(no)
             out += [f"<p style='margin:3px 0'>{fold('bring')}</p>"] if self.brief else []
         if part == "bring":                     # the rest is about the way
             plan = Plan()
@@ -383,7 +394,8 @@ class PlanPanel(QTextBrowser):
         if plan.end and len(plan.stops) + 1 in plan.legs:
             out.append(f"<p style='margin:3px 0'>{way_text(plan.legs[len(plan.stops) + 1])}</p>")
         if plan.end:
-            out.append(f"<p style='margin:6px 0'>Exit: <b style='color:#70d67a'>{e(plan.end[0])}</b></p>")
+            out.append(f"<p style='margin:6px 0'>Exit: <b style='color:#70d67a'>{e(plan.end[0])}</b>" + (
+                f"<br><span style='color:#f5c542'>{e(ask.text())}</span>" if ask and ask.text() else "") + "</p>")
         if plan.stops:
             out.append("<p style='margin:3px 0'>" + small(f"About {round(plan.length, -1):,.0f} m on foot. " + (
                 "Check in the raid that this exit is open for you." if started or not self.brief else

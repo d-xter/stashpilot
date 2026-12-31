@@ -11,7 +11,7 @@ and, when you press “Sync quests”, the log files that the game writes. It do
 A short tutorial plays the first time. “Help” at the top of every page explains that page, and on
 the home screen it can play the tutorial again.
 
-The home screen has two sections, Stash and Map. Paste a stash screenshot anywhere and it opens in Stash.
+The home screen has three sections: Stash, Map and Build. Paste a stash screenshot anywhere and it opens in Stash.
 
 **Stash**
 
@@ -19,10 +19,6 @@ The home screen has two sections, Stash and Map. Paste a stash screenshot anywhe
 - **Ammo** and **Keys**: which rounds to keep, what each key opens, and which keys you no longer
   need because their quests are completed
 - **Flea deals**: items that cost less on the flea than a trader pays
-- **Hideout**: choose your edition of the game with the button at the top right, which sets the stash you started with. Click the
-  level of each other station once, and see everything that the rest of your hideout and the
-  quests you did not complete still take. A stash scan then marks those items as “Needed for hideout” or
-  “Needed for quest”, only as many as you can use
 
 **Map**
 
@@ -30,6 +26,8 @@ The home screen has two sections, Stash and Map. Paste a stash screenshot anywhe
   The route goes around deep water, minefields and fences. Rocks, hills and closed buildings are not taken into account.
   In a raid, press O twice and Print Screen, then click Raid screenshot. It takes your newest Tarkov screenshot
   of the last 5 minutes by itself, or lets you choose one. The route starts where you stand and ends at an extract you have.
+  Exits that ask something (no backpack, an ice pick, a key, a flare) are hollow on the map and say what. The route only
+  ends at one when you choose it or nothing easier is left, and then what you need is on the list of things to bring.
   Click a transit, or choose one under Route options, to plan two maps in one raid, with one quest list and one list of things to bring.
   Marked a step as done by mistake? Press Undo above the map, or Ctrl+Z. Skip leaves a step out of one raid,
   like kills you do not go for. The route finishes one area before it goes to the next.
@@ -45,24 +43,33 @@ The home screen has two sections, Stash and Map. Paste a stash screenshot anywhe
   In a raid together everyone gets the same map with the same steps, also for quests that only one of you has.
   Mark who died, and they are left out until their next raid. Kick removes a player for everyone; someone who
   still has the code can join again
+- **Sync quests** (a button at the top of every page): gets started, completed and failed quests from the game's logs,
+  leaves out everything from before a reset, and shows the changes before saving them
+
+**Loot on the map**
+
+- **Switch on what you want to see**: filing cabinets, safes, PC blocks, supply crates, weapon boxes and every other
+  kind of container, valuable finds, what your hideout and quests need, Battlepass documents, keys, or one item you
+  search. Also locked doors (with the key they take), bosses, minefields, snipers, mounted guns, switches and BTR stops. Your choice is
+  the same on every map
+- Loot that is close together is one mark with a number. Zoom in, or click it, and it comes apart
+- **Route past this loot** takes it into the route of your quests, in the time you give it. **Leave out my quests**
+  makes a raid that is only about loot
+- **Loot** above the maps shows which map gives the most of what you switched on
+
+Where loot can lie comes from tarkov.dev, which does not know how often it does.
+
+**Build**
+
 - **Gun builder**: click your trader levels once and pick a gun. It finds the meta build (low recoil first,
   ergonomics to about 50, parts worth their price), the lowest recoil, the best ergonomics or a balance, with the parts you can buy now, including what your completed quests
   unlocked. “Quest guns” makes the cheapest gun that meets everything a Gunsmith quest asks for, and marks the
   parts that you cannot buy yet. Tick Sight to look through the sights that fit, with the pictures of
   [eftcompare.com](https://eftcompare.com), and pick one
-- **Sync quests** (a button at the top of every page): gets started, completed and failed quests from the game's logs,
-  leaves out everything from before a reset, and shows the changes before saving them
-
-**Map, planned around loot** (choose it above the maps)
-
-- **Loot routes**: say what you want (the most valuable loot, what your hideout and quests need, one kind of
-  container or one item) and how much time you have. Each map shows what it gives, and opening one plans the
-  route, with the same steps, floors, extracts and raid screenshots as in Maps. Your quests can come along
-- **Battlepass documents**: a route past the places where the documents of this season lie. Untick the kinds
-  you do not need any more
-- In Maps, “Route options” can add loot stops to the route of your quests, with a detour as big as you allow
-
-What a place is worth is an estimate: tarkov.dev knows where things can lie, not how often they do.
+- **Hideout**: choose your edition of the game with the button at the top right, which sets the stash you started with. Click the
+  level of each other station once, and see everything that the rest of your hideout and the
+  quests you did not complete still take. A stash scan then marks those items as “Needed for hideout” or
+  “Needed for quest”, only as many as you can use
 
 PvP, PvE and Seasonal each have their own prices and quest progress.
 
@@ -72,7 +79,7 @@ You need 64-bit Windows 10 or 11. Download the zip, unpack it and double-click `
 You do not have to install Python: the first start downloads its own copy and everything else into the
 folder `.python`, which takes a few minutes. To remove the app, delete its folder.
 
-When StashPilot starts it asks GitHub whether there is a newer release. If so, you see what is new and choose whether to
+When StashPilot starts, and every hour while it is open, it asks GitHub whether there is a newer release. If so, you see what is new and choose whether to
 download it. It then puts the new files in place and starts again; your settings, quests and group stay. With your own
 Python, also run the `pip install` line below after an update. A git copy is never changed: use `git pull`.
 

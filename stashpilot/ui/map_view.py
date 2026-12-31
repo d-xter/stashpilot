@@ -3,6 +3,7 @@ import html
 import math
 import re
 import threading
+from functools import cache
 from concurrent.futures import ThreadPoolExecutor
 
 from PySide6.QtCore import QByteArray, QPointF, QRectF, Qt, Signal
@@ -12,12 +13,13 @@ from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (QButtonGroup, QFrame, QGraphicsItem, QGraphicsScene, QGraphicsView, QLabel,
                                QVBoxLayout)
 
-from ..core import planner
+from ..core import loot, planner
 from ..core import prices
 from .credits import CC, link
 from .motion import Alive, Button, OUT, Slide
-from .theme import BACK, BLUE, EDGE2, FIELD, GOLD, GREEN, TEXT, icon, look
+from .theme import BACK, BLUE, EDGE2, FIELD, GOLD, GREEN, RED, TEXT, icon, look
 
+CLOSE = 27              # pixels on the screen: loot closer together than this is one mark
 LONG_SIDE = 3200        # pixels of the drawing; enough to zoom in on a building
 
 
@@ -151,8 +153,10 @@ class Drawing:
 class Marker(Alive, QGraphicsItem):
     """A numbered stop, an exit or the start. Keeps its size when zooming."""
 
-    def __init__(self, kind, text, at, tip="", strong=False):
+    def __init__(self, kind, text, at, tip="", strong=False, tag="", hard=False):
+        """tag: behind the name, what an exit asks. hard: an exit where you cannot just walk out"""
         super().__init__()
+        self.label, self.hard = f"{text}  ·  {tag}" if tag else text, hard
         self.kind, self.text, self.strong = kind, text, strong
         self.done = False       # a stop where everything is finished
         self.closed = False     # an exit that is not on your list
@@ -166,7 +170,7 @@ class Marker(Alive, QGraphicsItem):
         self.font.setPixelSize({"stop": 14, "start": 13, "exit": 12, "label": 12, "spawn": 13, "door": 12}[kind])
         self.font.setBold(kind != "label")
         m = QFontMetricsF(self.font)
-        self.wide = m.horizontalAdvance(text)
+        self.wide = m.horizontalAdvance(self.label)
 
     def put(self, name, value):
         super().put(name, value)
@@ -224,24 +228,85 @@ class Marker(Alive, QGraphicsItem):
             p.setBrush(color)
             if self.kind == "exit":
                 p.setOpacity(0.45 if self.closed else 1)
+                if self.hard:           # hollow: it takes more than walking there
+                    p.setPen(QPen(color, 1.8))
+                    p.setBrush(BACK)
                 p.drawRoundedRect(QRectF(-10, -10, 20, 20), 4, 4)
-                icon("transit" if transit else "exit", BACK.name()).paint(p, -8, -8, 16, 16)
+                icon("map_transit" if transit else "map_exit", color.name() if self.hard else BACK.name()).paint(p, -8, -8, 16, 16)
                 p.setOpacity(1)
             elif self.kind == "start":
-                p.setPen(QPen(color, 2.5))
                 p.setBrush(BACK)
-                p.drawEllipse(QPointF(0, 0), 9, 9)
-                p.setPen(Qt.NoPen)
-                p.setBrush(color)
-                p.drawPolygon([QPointF(0, -5), QPointF(4.5, 4), QPointF(0, 2), QPointF(-4.5, 4)])
-            else:
-                p.drawEllipse(QPointF(0, 0), 6, 6)
+                p.drawEllipse(QPointF(0, 0), 11, 11)
+                icon("map_start", color.name()).paint(p, -10, -10, 20, 20)
+            else:                       # an entrance to what lies under the ground
+                p.drawRoundedRect(QRectF(-9, -9, 18, 18), 4, 4)
+                icon("map_hatch", BACK.name()).paint(p, -7, -7, 14, 14)
             back = QRectF(-self.wide - 20 if self.left else 12, -9, self.wide + 8, 18)
             p.setPen(Qt.NoPen)
             p.setBrush(color if self.strong else QColor(11, 13, 15, 205))
             p.drawRoundedRect(back, 4, 4)
             p.setPen(BACK if self.strong else color)
-            p.drawText(back, Qt.AlignCenter, self.text)
+            p.drawText(back, Qt.AlignCenter, self.label)
+
+
+class LootMark(Alive, QGraphicsItem):
+    """Loot at one place, or a door, boss and so on. When you zoom out it stands for all that is close to it."""
+
+    def __init__(self, rows, at):
+        """rows: [(place, kind, text, how much it counts, floor)], the best first"""
+        super().__init__()
+        self.kind, self.count = rows[0][1], len(rows)
+        self.color = RED if self.kind in ("bosses", "mines", "snipers") else BLUE if self.kind in loot.PLACES else GOLD if self.kind in loot.LYING or self.kind == loot.ITEM else TEXT
+        self.setPos(at)
+        self.setFlag(QGraphicsItem.ItemIgnoresTransformations)
+        self.setZValue(2.6 if self.kind in loot.PLACES else 2.5)
+        self.setAcceptHoverEvents(True)
+        self.setCursor(Qt.PointingHandCursor if self.count > 1 else Qt.ArrowCursor)
+        lines = {}
+        for _, _, text, _, floor in rows:
+            line = html.escape(text) + (f" <span style='color:#a8b2bb'>({html.escape(floor)})</span>" if floor else "")
+            lines[line] = lines.get(line, 0) + 1
+        lines = [f"{n}× {line}" if n > 1 else line for line, n in lines.items()]
+        self.setToolTip("<qt>" + "<br>".join(lines[:9]) + (f"<br>and {len(lines) - 9} more" if len(lines) > 9 else "") + "</qt>")
+
+    def put(self, name, value):
+        super().put(name, value)
+        self.setScale(1 + 0.2 * self.at("hover"))
+
+    def hoverEnterEvent(self, _):
+        self.glide("hover", 1)
+
+    def hoverLeaveEvent(self, _):
+        self.glide("hover", 0, OUT)
+
+    def boundingRect(self):
+        return QRectF(-14, -14, 34, 34)
+
+    def paint(self, p, *_):
+        p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
+        p.setPen(QPen(self.color, 1.2))
+        p.setBrush(QColor(16, 20, 24, 235))
+        p.drawRoundedRect(QRectF(-12, -12, 24, 24), 5, 5)
+        icon(f"loot_{self.kind}", self.color.name()).paint(p, -9, -9, 18, 18)
+        if self.count > 1:
+            p.setFont(small())
+            text = str(self.count)
+            wide = QFontMetricsF(p.font()).horizontalAdvance(text) + 6
+            box = QRectF(min(4, 18 - wide), 4, max(wide, 13), 13)
+            p.setPen(Qt.NoPen)
+            p.setBrush(self.color)
+            p.drawRoundedRect(box, 6, 6)
+            p.setPen(BACK)
+            p.drawText(box, Qt.AlignCenter, text)
+
+
+@cache
+def small():
+    """The font of the number on a mark"""
+    f = QFont("Bahnschrift")
+    f.setPixelSize(10)
+    f.setBold(True)
+    return f
 
 
 class MapView(QGraphicsView):
@@ -267,6 +332,7 @@ class MapView(QGraphicsView):
         self.setMinimumSize(500, 400)
         self.slug, self.drawing, self.fitted, self.pressed = None, None, True, None
         self.base, self.marks, self.todo = None, [], None
+        self.loot, self.loot_marks, self.grouped = [], [], None     # see show_loot
         self.transits = True        # whether a route may end at a transit
         self.note = QLabel(self)
         self.note.setAlignment(Qt.AlignCenter)
@@ -291,6 +357,7 @@ class MapView(QGraphicsView):
             return
         self.looked = None
         self.slug, self.drawing, self.base, self.marks, self.todo = slug, None, None, [], None
+        self.loot, self.loot_marks, self.grouped = [], [], None
         self.scene().clear()
         self.level, self.over = "", None
         self.floors.hide()
@@ -364,6 +431,7 @@ class MapView(QGraphicsView):
         if name == self.level and (self.over or not name):
             return
         self.level = name
+        self.group_loot()
         if self.over:
             self.scene().removeItem(self.over)
             self.over = None
@@ -392,11 +460,12 @@ class MapView(QGraphicsView):
             self.over.setTransformationMode(Qt.SmoothTransformation)
             self.over.setZValue(0.5)
 
-    def show_plan(self, plan, exits, start, chosen=0, done=(), have=None, spawns=()):
+    def show_plan(self, plan, exits, start, chosen=0, done=(), have=None, spawns=(), asks={}):
         """start: (x, z) or None. chosen: number of the stop on the card. done: finished goals
         have: names of the exits that are open to you, or None if not known
-        spawns: places to choose your start from; there is no route line until you did"""
-        self.todo = plan, exits, start, chosen, done, have, spawns
+        spawns: places to choose your start from; there is no route line until you did
+        asks: {name of an exit: Asks}"""
+        self.todo = plan, exits, start, chosen, done, have, spawns, asks
         if not self.drawing:
             return
         for m in self.marks:
@@ -433,9 +502,13 @@ class MapView(QGraphicsView):
                     item = self.scene().addPath(path, pen)
                     item.setZValue(2)
                     self.marks.append(item)
-        new = [Marker("exit", name, at(spot), f"Click to go on to {name[11:]} in the same raid"
-                      if name.startswith("Transit to ") else "Click to end the route here", bool(plan.end and plan.end[0] == name and not spawns))
-               for name, spot in exits]
+        new = []
+        for name, spot in exits:
+            ask, transit = asks.get(name), name.startswith("Transit to ")
+            says = ask.text() if ask else ""
+            new.append(Marker("exit", name, at(spot), "<qt>" + (f"<b>{html.escape(says)}</b><br>" if says else "") + (
+                f"Click to go on to {html.escape(name[11:])} in the same raid" if transit else "Click to end the route here") + "</qt>",
+                bool(plan.end and plan.end[0] == name and not spawns), ask.tag if ask else "", bool(ask and ask.kind and not transit)))
         new += [Marker("stop", str(n), at(s.spot), "\n".join(f"{q}: {t}" + (f" [{f}]" if f else "")
                                                              for q, t, f, _ in s.tasks), n == chosen)
                 for n, s in enumerate(plan.stops, 1)]
@@ -450,7 +523,7 @@ class MapView(QGraphicsView):
                 m.setCursor(Qt.PointingHandCursor)
             if m.kind == "exit" and have and m.text not in have and not m.text.startswith("Transit to "):
                 m.closed = True
-                m.setToolTip("Not on your list of extracts")
+                m.setToolTip(m.toolTip().replace("<qt>", "<qt>Not on your list of extracts. "))
             if m.kind == "exit" and m.text.startswith("Transit to ") and not self.transits and not (
                     plan.end and plan.end[0] == m.text):
                 m.closed = True
@@ -463,6 +536,36 @@ class MapView(QGraphicsView):
             self.scene().addItem(m)
         self.marks += new
         self.thin_out()
+
+    def show_loot(self, rows):
+        """Puts these on the map, under the route. rows: [(place, kind, text, how much it counts, floor)]"""
+        self.loot, self.grouped = sorted(rows, key=lambda r: -r[3]), None
+        self.group_loot()
+
+    def group_loot(self):
+        """Draws the loot of the floor you look at, what is close together at this zoom as one. The ground floor shows all."""
+        now = self.transform().m11(), self.level
+        if not self.drawing or now == self.grouped:
+            return
+        self.grouped = now
+        for m in self.loot_marks:
+            self.scene().removeItem(m)
+        self.loot_marks, grid = [], {}
+        near = CLOSE / now[0]                   # in pixels of the drawing
+        for row in self.loot:
+            if self.level and row[4] != self.level:
+                continue
+            at, kind = self.drawing.pixel(row[0][0], row[0][2]), row[1] if row[1] in loot.PLACES else ""
+            x, y = int(at.x() // near), int(at.y() // near)
+            group = next((g for a in (-1, 0, 1) for b in (-1, 0, 1) for g in grid.get((kind, x + a, y + b), ())
+                          if math.hypot(g[0].x() - at.x(), g[0].y() - at.y()) < near), None)
+            if group:
+                group[1].append(row)
+            else:
+                grid.setdefault((kind, x, y), []).append((at, [row]))
+        for at, rows in (g for some in grid.values() for g in some):
+            self.loot_marks.append(LootMark(rows, at))
+            self.scene().addItem(self.loot_marks[-1])
 
     def covers(self, x, z):
         """Whether this place is on the drawing. True as long as there is none."""
@@ -485,6 +588,7 @@ class MapView(QGraphicsView):
         """Hides place names that would lie on top of something else at this zoom."""
         if not self.drawing:
             return
+        self.group_loot()
         taken, edge = [], self.viewport().width()
         for m in sorted((i for i in self.scene().items() if isinstance(i, Marker)), key=lambda i: -i.zValue()):
             at = QPointF(self.mapFromScene(m.pos()))
@@ -525,8 +629,15 @@ class MapView(QGraphicsView):
             self.start_picked.emit(None)
         elif self.pressed is not None and (e.position() - self.pressed).manhattanLength() < 5:
             at = e.position().toPoint()
-            hit = next((i for i in self.items(at) if isinstance(i, Marker) and i.kind not in ("label", "door")), None)
-            if hit is None:
+            hit = next((i for i in self.items(at) if isinstance(i, LootMark) or isinstance(i, Marker) and i.kind not in ("label", "door")), None)
+            if isinstance(hit, LootMark):
+                if hit.count > 1 and self.transform().m11() < 5:        # closer, until they come apart
+                    spot = hit.pos()
+                    self.fitted = False
+                    self.scale(2, 2)
+                    self.centerOn(spot)
+                    self.thin_out()
+            elif hit is None:
                 self.start_picked.emit(self.drawing.game(self.mapToScene(at)))
             elif hit.kind == "spawn":
                 self.start_picked.emit(self.drawing.game(hit.pos()))

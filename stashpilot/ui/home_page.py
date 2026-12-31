@@ -14,6 +14,7 @@ class Section:
     name: str
     about: str
     tools: dict         # view -> (name, what it does)
+    middle: float = 0.5     # where the middle of a narrow card falls in the picture, from left to right
 
 
 # A new tool goes here, with an icon named after its view in assets/icons, and its page in Window. The cards and the tabs follow from this.
@@ -21,20 +22,18 @@ class Section:
 SECTIONS = {
     "stash": Section("Stash", "Paste a screenshot and see what everything is worth", {
         "trader": ("Sell to traders", "Who pays the most"),
-        "flea": ("Sell on flea", "What earns more on the market"),
+        "flea": ("Sell on flea", "What earns more there"),
         "ammo": ("Ammo", "Which rounds to keep"),
         "keys": ("Keys", "What each key opens"),
-        "flips": ("Flea deals", "Buy on the flea, sell to a trader"),
-        "hideout": ("Hideout", "What you still need")}),
+        "flips": ("Flea deals", "Buy cheap, sell to a trader")}, middle=0.33),
     "quests": Section("Map", "Plan your raids around your quests or loot", {
-        "maps": ("Maps", "A route past your quests, loot or documents"),
-        "loot": ("Loot routes", "The best way past loot"),
-        "docs": ("Battlepass documents", "The quickest way past them"),
+        "maps": ("Maps", "Your route, and all loot"),
         "guide": ("Quest Guide", "What to do next"),
-        "group": ("Group", "The quests you and your friends share"),
-        "guns": ("Gun builder", "Best builds, quest guns")}),
+        "group": ("Group", "Quests you share with friends")}),
+    "build": Section("Build", "See what your guns and hideout still need", {
+        "guns": ("Gun builder", "Best builds, quest guns"),
+        "hideout": ("Hideout", "What you still need")}),
 }
-WITHIN = ("loot", "docs")       # you choose these on the Maps page itself, so they are no tool on the card
 VIEWS = {view: name for s in SECTIONS.values() for view, (name, _) in s.tools.items()}
 
 
@@ -101,16 +100,16 @@ class SectionCard(Alive, QWidget):
         self.next = ""                  # the tool that a click on the picture opens
         self.setCursor(Qt.PointingHandCursor)
         self.setMouseTracking(True)
-        self.setMinimumSize(390, 460)
+        self.setMinimumSize(340, 460)
         box = QVBoxLayout(self)
         box.setContentsMargins(12, 0, 12, 12)
         box.addStretch()
         self.tools = QWidget(cursor=Qt.ArrowCursor)     # as high on every card, so that the titles line up
-        self.tools.setFixedHeight(255)
+        self.tools.setFixedHeight(215)
         rows = QVBoxLayout(self.tools)
         rows.setContentsMargins(0, 0, 0, 0)
         rows.setSpacing(3)
-        for view, (name, about) in ((v, t) for v, t in section.tools.items() if v not in WITHIN):
+        for view, (name, about) in section.tools.items():
             row = ToolRow(view, name, about)
             row.clicked.connect(lambda _=False, v=view: self.picked.emit(v))
             rows.addWidget(row)
@@ -155,10 +154,10 @@ class SectionCard(Alive, QWidget):
         image = art(self.key + ".jpg")
         if not image.isNull():
             wide = self.width() / image.width()
-            k = min(max(wide, (high + 40) / image.height()), wide * 1.5)    # its lower edge is empty
+            k = min(max(wide, (high + 40) / image.height()), wide * 2.4)    # its lower edge is empty
             high = min(high, round(image.height() * k * 0.93))
             w, h = self.width() / k, high / k
-            p.drawPixmap(QRectF(0, 0, self.width(), high), image, QRectF((image.width() - w) / 2, 0, w, h))
+            p.drawPixmap(QRectF(0, 0, self.width(), high), image, QRectF((image.width() - w) * self.section.middle, 0, w, h))
         shade = QLinearGradient(0, high - 210, 0, high)
         for at, alpha in ((0, 0), (0.5, 185), (1, 255)):
             shade.setColorAt(at, QColor(PANEL.red(), PANEL.green(), PANEL.blue(), alpha))

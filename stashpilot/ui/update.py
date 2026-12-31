@@ -1,7 +1,7 @@
 """Tells when there is a newer release on GitHub, and gets it when you want it."""
 import threading
 
-from PySide6.QtCore import QObject, Qt, QUrl, Signal
+from PySide6.QtCore import QObject, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QFont
 from PySide6.QtWidgets import QApplication, QDialog, QHBoxLayout, QLabel, QTextBrowser, QVBoxLayout
 
@@ -9,6 +9,9 @@ from .. import VERSION
 from ..core import update
 from .motion import Button, enliven
 from .theme import deck, font, look, picture
+
+
+AGAIN = 3600_000        # milliseconds between two looks while the app is open
 
 
 class UpdateDialog(QDialog):
@@ -113,8 +116,9 @@ class UpdateDialog(QDialog):
 
 
 class Updates(QObject):
-    """Looks once for each start. A new version is asked about once, after that only the button is there."""
-    found = Signal(object)
+    """Looks at each start and every hour after it. At the start a new version is asked about once. While you use the app
+    there is only the button and a line at the bottom, as you may be in a raid."""
+    found = Signal(object, bool)        # Release, whether to ask about it now
 
     def __init__(self, window, cfg, save, restart):
         super().__init__(window)
@@ -123,23 +127,30 @@ class Updates(QObject):
         self.button.clicked.connect(self.ask)
         self.button.hide()
         self.found.connect(self.on_found)
+        self.clock = QTimer(self, interval=AGAIN)
+        self.clock.timeout.connect(lambda: self.look(False))
 
-    def look(self):
+    def look(self, ask=True):
+        self.clock.start()
+
         def work():
             try:
                 release = update.newer()
                 if release:
-                    self.found.emit(release)
-            except Exception:               # no internet, or GitHub is busy: the next start tries again
+                    self.found.emit(release, ask)
+            except Exception:               # no internet, or GitHub is busy: the next look tries again
                 pass
         threading.Thread(target=work, daemon=True).start()
 
-    def on_found(self, release):
-        self.release = release
+    def on_found(self, release, ask):
+        known, self.release = self.release, release
         self.button.setText(f"Get {release.version}")
         self.button.setToolTip(f"StashPilot {release.version} is out. Click to see what is new.")
         self.button.show()
-        if self.cfg["update_asked"] != release.tag and not self.window.tour.isVisible() and not QApplication.activeModalWidget():
+        if not ask:
+            if not known or known.tag != release.tag:       # say it once
+                self.window.statusBar().showMessage(f"StashPilot {release.version} is out. Click “Get {release.version}” when it suits you.", 30_000)
+        elif self.cfg["update_asked"] != release.tag and not self.window.tour.isVisible() and not QApplication.activeModalWidget():
             self.ask()
 
     def ask(self):

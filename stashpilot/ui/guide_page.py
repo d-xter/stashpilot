@@ -13,7 +13,7 @@ from ..core.guide import FOCUS, PACES, Guide, Options, count_of, hours_of
 from .map_view import MapView
 from ..core.planner import Plan
 from .motion import Button, Check, Hover, Parts, Slide, mix, popover
-from .quest_panels import PlanPanel
+from .quest_panels import PlanPanel, packing
 from .theme import BLUE, DIM, EDGE2, GOLD, GREEN, PANEL, RAISED, SOFT, SURFACE, TINT, deck, icon, look
 
 BEST = "Best map"
@@ -574,7 +574,7 @@ class GuidePage(QWidget):
 
     def draw_map(self, plan):
         raid = self.route.raids[self.chosen]
-        self.view.show_plan(plan, self.quests.book.places[raid.place].exits, None, self.stop, raid.steps)
+        self.view.show_plan(plan, self.quests.book.places[raid.place].exits, None, self.stop, raid.steps, asks=self.quests.book.places[raid.place].asks)
         for m in self.view.marks:               # exits are chosen in Maps, not here
             if getattr(m, "kind", "") == "exit":
                 m.setToolTip("")
@@ -583,7 +583,7 @@ class GuidePage(QWidget):
         plan, minutes, loot, bosses = self.details[self.chosen]
         raid, o, book = self.route.raids[self.chosen], self.options, self.quests.book
         self.draw_map(plan)
-        for key, name, n in (("bring", "Bring", len(plan.bring)), ("route", "Route", len(plan.stops))):
+        for key, name, n in (("bring", "Bring", len(packing(plan))), ("route", "Route", len(plan.stops))):
             self.parts.buttons[key].setText(f"{name}  {n}" if n else name)
         line = "<p style='margin:3px 0'>{}</p>".format
         stops = lambda ns: f"stop{'s' * (len(ns) != 1)} " + ", ".join(

@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from . import extracts
 from . import prices
 from . import terrain
 from . import wikiquests
@@ -104,7 +105,6 @@ TOGETHER = {
     "Ground Zero": {"underpass": "garage"},
     "Icebreaker": {"Storage/Security (-1)": "below deck", "Fuel Pumps (-2)": "below deck", "Engine Room (-3)": "below deck"},
 }
-SPECIAL_EXIT = re.compile(r"co-op|flare|v-ex|train|descent|transit", re.I)   # need more than walking there
 
 
 def cached(file, url, ttl=WEEK):
@@ -159,6 +159,7 @@ class Place:
     slug: str
     ids: set            # day and night versions are one place
     exits: list = field(default_factory=list)       # [(name, (x, y, z))]
+    asks: dict = field(default_factory=dict)        # name of an exit -> Asks
     codes: dict = field(default_factory=dict)       # the game's own exit name -> name
     entry: list = field(default_factory=list)       # keys of which you need one to get in
     same: dict = field(default_factory=dict)        # other name of an exit -> the name in exits
@@ -258,6 +259,25 @@ class Place:
 
 
 @dataclass
+class Asks:
+    """What an exit asks of you, see extracts.py"""
+    rule: extracts.Rule
+    bring: list         # [(text, ids of which one is enough)]
+    leave: str = ""     # what you may not wear
+    kind: int = 0       # one of extracts.FREE and so on
+    tag: str = ""       # in short, behind its name on the map
+
+    def text(self):
+        """In one sentence or two, "" when you can just walk out"""
+        out = []
+        if self.bring:
+            out.append("Bring " + " and ".join(t for t, _ in self.bring) + ".")
+        if self.leave:
+            out.append(f"Do not wear {'an' if self.leave[0] in 'aeiou' else 'a'} {self.leave}.")
+        return " ".join(out + [self.rule.text] * bool(self.rule.text))
+
+
+@dataclass
 class Stop:
     spot: tuple
     tasks: list         # [(quest, text, floor, goal id)]
@@ -279,6 +299,7 @@ class Plan:
     around: dict = field(default_factory=dict)      # number of a stop -> what you go around before it, see Place.way
     below: bool = False                             # whether the route begins under the ground
     links: dict = field(default_factory=dict)       # quest name -> wiki page
+    asks: Asks | None = None                        # what the exit at the end asks
     loot: tuple | None = None                       # (stops, what they are worth, minutes for the route), see loot.py
 
 
@@ -304,6 +325,12 @@ class QuestBook:
         except Exception:           # only floor names are missing without it
             configs = {}
         self.places, names = {}, {}
+        ids = {name: key[:-5] for key, name in reversed(self.items.items()) if key.endswith(" Name")}
+        # the night version of a map does not say for whom an exit is: then the day version tells
+        whose, called = {}, lambda m: SAME_MAP.get(n := map_text.get(m["name"], m["normalizedName"]), n)
+        for m in _values(maps["maps"]):
+            for e in m.get("extracts") or []:
+                whose.setdefault((called(m), e["name"]), set()).add(e.get("faction"))
         for m in _values(maps["maps"]):
             name = map_text.get(m["name"], m["normalizedName"])
             names[m["id"]] = name = SAME_MAP.get(name, name)
@@ -318,12 +345,14 @@ class QuestBook:
             # shortest name first: the "UN ..." doubles of an exit are left out
             for e in sorted(m.get("extracts") or [], key=lambda e: len(map_text.get(e["name"], e["name"]))):
                 title = map_text.get(e["name"], e["name"])
-                if e.get("faction") != "scav":
-                    place.codes[e["name"]] = title
-                if e.get("faction") != "scav" and e.get("position"):
+                if e.get("faction") == "scav" or not e.get("faction") and whose[name, e["name"]] == {"scav", None}:
+                    continue
+                place.codes[e["name"]] = title
+                if e.get("position"):
                     double = next((n for n, s in place.exits if title == n or distance(_point(e["position"]), s) < 5), None)
                     if double is None:
                         place.exits.append((title, _point(e["position"])))
+                        place.asks[title] = self.asks(name, title, ids, e.get("transferItem"))
                     elif double != title:
                         place.same[title] = double
             place.entry = place.entry or [k if isinstance(k, str) else k["id"] for k in m.get("accessKeys") or []]
@@ -337,6 +366,14 @@ class QuestBook:
                 title = f"Transit to {SAME_MAP.get(to, to)}"
                 if to and t.get("position") and title not in known:
                     place.exits.append((title, _point(t["position"])))
+
+        for name, place in self.places.items():         # a transit asks what the map behind it takes to get in
+            for title in (n for n, _ in place.exits if n.startswith("Transit to ")):
+                ask = place.asks[title] = self.asks(name, title, ids)
+                entry = self.places[title[11:]].entry if title[11:] in self.places else []
+                if entry:
+                    ask.bring.insert(0, (self.any_of(entry), entry))
+                    ask.tag = ask.tag or "pass needed"
 
         order = [t["id"] for t in _values(traders)]
         people = {t["id"]: trader_text.get(t["name"], t["normalizedName"].title()) for t in _values(traders)}
@@ -528,6 +565,20 @@ class QuestBook:
             if not old or n:
                 plan.bring.append((text + (f" ×{n}" if n > 1 else "") + f" (for {to})", ids, quests))
 
+    def asks(self, place, exit_, ids, pay=None):
+        """What an exit asks. ids: {name of an item: id}, pay: what tarkov.dev says that you hand over"""
+        r = extracts.rule(place, exit_)
+        some = [(i,) if isinstance(i, str) else i for i in r.items]
+        bring = [(" or ".join(names), [ids[n] for n in names if n in ids]) for names in some]
+        kind, tag = r.kind, r.tag
+        if pay:
+            n, thing = pay.get("count") or 1, self.item(pay["item"])
+            money = thing in ("Roubles", "Euros", "Dollars")
+            bring.append((f"about {n:,} {thing.lower() if thing == 'Roubles' else thing}" if money else thing, [] if money else [pay["item"]]))
+            kind = max(kind, extracts.BRING)
+            tag = tag or ("" if money else "map" if "map" in thing.lower() else "note" if thing.startswith("Note") else "key" if "key" in thing.lower() else thing)
+        return Asks(r, bring, r.leave, kind, tag)
+
     # ---- the plan
     def plan(self, place, active, finished=(), start=None, end=None, have=None, transits=True, route=True):
         """active: ids of the quests you have. finished: ids of goals already done.
@@ -667,13 +718,15 @@ class QuestBook:
         usable = [e for e in here.exits if transits or not e[0].startswith("Transit to ")]
         mine = [e for e in usable if e[0] in have] if have else []
         known = mine or usable
-        easy = [e for e in known if not SPECIAL_EXIT.search(e[0])]
-        return [e for e in here.exits if e[0] == end] or list(forced[:1]) \
-            or [e for e in easy if mine and have[e[0]]] or easy or known
+        kind = lambda e: extracts.FREE if have and have.get(e[0]) and here.asks[e[0]].rule.sure else here.asks[e[0]].kind
+        easiest = min(map(kind, known), default=0)
+        easy = [e for e in known if kind(e) == easiest]
+        return [e for e in here.exits if e[0] == end] or list(forced[:1]) or [e for e in easy if mine and have[e[0]]] or easy
 
     def connect(self, plan, place, start):
         """Works out how to get from stop to stop: length, and the ways in and out of bunkers."""
         here, plan.legs, plan.around, plan.length = self.places[place], {}, {}, 0
+        plan.asks = here.asks.get(plan.end[0]) if plan.end else None
         line = [start] + [s.spot for s in plan.stops] + [plan.end and plan.end[1]]
         for n, (a, b) in enumerate(zip(line, line[1:]), 1):
             if a and b:
