@@ -156,6 +156,7 @@ class Marker(Alive, QGraphicsItem):
         self.kind, self.text, self.strong = kind, text, strong
         self.done = False       # a stop where everything is finished
         self.closed = False     # an exit that is not on your list
+        self.left = False       # whether the name stands on the left, at the right edge of the view
         self.setPos(at)
         self.setFlag(QGraphicsItem.ItemIgnoresTransformations)
         self.setZValue({"label": 1, "exit": 3, "spawn": 4, "stop": 5, "start": 6, "door": 4}[kind] + strong)
@@ -184,7 +185,12 @@ class Marker(Alive, QGraphicsItem):
             return QRectF(-20, -20, 40, 40) if self.kind == "stop" else QRectF(-11, -11, 22, 22)
         if self.kind == "label":
             return QRectF(-self.wide / 2 - 4, -10, self.wide + 8, 20)
-        return QRectF(-12, -12, self.wide + 34, 24)
+        return QRectF(-self.wide - 22 if self.left else -12, -12, self.wide + 34, 24)
+
+    def turn(self, left):
+        if left != self.left:
+            self.prepareGeometryChange()
+            self.left = left
 
     def paint(self, p, *_):
         p.setRenderHint(QPainter.Antialiasing)
@@ -230,7 +236,7 @@ class Marker(Alive, QGraphicsItem):
                 p.drawPolygon([QPointF(0, -5), QPointF(4.5, 4), QPointF(0, 2), QPointF(-4.5, 4)])
             else:
                 p.drawEllipse(QPointF(0, 0), 6, 6)
-            back = QRectF(12, -9, self.wide + 8, 18)
+            back = QRectF(-self.wide - 20 if self.left else 12, -9, self.wide + 8, 18)
             p.setPen(Qt.NoPen)
             p.setBrush(color if self.strong else QColor(11, 13, 15, 205))
             p.drawRoundedRect(back, 4, 4)
@@ -407,9 +413,12 @@ class MapView(QGraphicsView):
         if start:
             line.append((self.drawing.pixel(*start), below))
         for n, to in enumerate([s.spot for s in plan.stops] + ([plan.end[1]] if plan.end and (line or plan.stops) else []), 1):
+            around = iter(plan.around.get(n, ()) if line else ())       # without a start nothing leads to the first stop
             for _, door, down in plan.legs.get(n, ()):
+                line += [(self.drawing.pixel(*p), below) for p in next(around, ())]
                 below = down
                 line.append((at(door), below))
+            line += [(self.drawing.pixel(*p), below) for p in next(around, ())]
             line.append((at(to), below))
         if len(line) > 1 and not spawns:
             paths = {True: QPainterPath(), False: QPainterPath()}
@@ -476,9 +485,12 @@ class MapView(QGraphicsView):
         """Hides place names that would lie on top of something else at this zoom."""
         if not self.drawing:
             return
-        taken = []
+        taken, edge = [], self.viewport().width()
         for m in sorted((i for i in self.scene().items() if isinstance(i, Marker)), key=lambda i: -i.zValue()):
-            box = m.boundingRect().translated(QPointF(self.mapFromScene(m.pos())))
+            at = QPointF(self.mapFromScene(m.pos()))
+            if m.kind in ("exit", "door", "start"):
+                m.turn(at.x() < edge < at.x() + m.wide + 22 and at.x() > m.wide + 22)
+            box = m.boundingRect().translated(at)
             free = not any(box.intersects(t) for t in taken)
             if m.kind == "label":
                 m.setVisible(free)
@@ -489,7 +501,9 @@ class MapView(QGraphicsView):
     def fit(self):
         self.fitted = True
         if self.base:
-            self.fitInView(self.base, Qt.KeepAspectRatio)
+            r = self.base.boundingRect()
+            room = 0.02 * max(r.width(), r.height())        # for the signs at the edge
+            self.fitInView(r.adjusted(-room, -room, room, room), Qt.KeepAspectRatio)
             self.thin_out()
 
     def wheelEvent(self, e):

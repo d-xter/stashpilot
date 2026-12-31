@@ -107,6 +107,7 @@ class QuestPanel(QWidget):
         self.adopt()
         self.fill()
         self.changed.emit()
+        threading.Thread(target=book.prepare, daemon=True).start()
 
     def adopt(self):
         """Quests ticked while only the wiki had them stay ticked once tarkov.dev has them too."""
@@ -288,11 +289,13 @@ class PlanPanel(QTextBrowser):
     trip_clicked = Signal(str, str)         # "trip": plan going on to this map, "leg": look at it
     skip_clicked = Signal(str, bool)        # goal id, skip it in this raid or bring it back
     above = "route"                         # the part that the text above the plan belongs to
+    brief = False                           # one text for the whole raid: what to bring stands above the route
 
     def __init__(self):
         super().__init__()
         self.setOpenLinks(False)
         self.part, self.shown = "", None        # "bring", "route" or "why": only that part. shown: the last plan
+        self.unfolded = set()                   # "bring" and "hand_in": the lists that you opened
         self.anchorClicked.connect(self.clicked)
 
     def show_part(self, part):
@@ -313,6 +316,9 @@ class PlanPanel(QTextBrowser):
             self.trip_clicked.emit(url.scheme(), url.path())
         elif url.scheme() in ("skip", "back"):
             self.skip_clicked.emit(url.path(QUrl.FullyDecoded), url.scheme() == "skip")
+        elif url.scheme() == "fold":
+            self.unfolded ^= {url.path()}
+            self.show_plan(*self.shown[0], **self.shown[1])
         else:
             self.stop_clicked.emit(int(url.fragment()))
 
@@ -327,12 +333,14 @@ class PlanPanel(QTextBrowser):
             return
         e = html.escape
         if not above and not (plan.stops or plan.bring or plan.anywhere or plan.hand_in or plan.end):
-            self.setHtml("<h3>Raid plan</h3>Tick the quests you have, and the places to visit, the things "
-                         "to bring and a route appear here.")
+            self.setHtml("<h3>No quests on this map yet</h3>Press <b>Sync quests</b> at the top, or tick the ones you have under "
+                         "<b>Quests</b>. Then your route and what to bring appear here.")
             return
         small = "<span style='color:#a8b2bb'>{}</span>".format
 
         def quest(name):
+            if name == "Loot":                  # what lies there says enough
+                return ""
             link = plan.links.get(name, "")
             return f"<a style='color:#5eb3ff;text-decoration:none' href='{e(link)}'>{e(name)}</a>" \
                 if link.startswith("https://") else small(e(name))
@@ -340,21 +348,30 @@ class PlanPanel(QTextBrowser):
         out = []
         if part == "why":
             plan = Plan()
+        fold = lambda key, more="Show": f"&nbsp; <a style='color:#5eb3ff' href='fold:{key}'>{'Hide' if key in self.unfolded else more}</a>"
+        if self.brief and plan.bring:
+            if "bring" in self.unfolded:
+                out.append("<h3>Bring</h3>")
+            elif skip:                          # in a raid it is too late for that
+                out.append(f"<p style='margin:6px 0'>{small(f'Things to bring: {len(plan.bring)}')} {fold('bring')}</p>")
+            else:
+                out.append("<h3>Bring</h3><p style='margin:3px 0'>" + ", ".join(
+                    f"<span style='color:#70d67a'>✓ {e(text)}</span>" if owned & set(ids) else e(text) for text, ids, _ in plan.bring)
+                    + f" {fold('bring', 'Details')}</p>")
         if part == "bring" and not plan.bring:
             out.append("<p style='margin:3px 0'>Nothing special. Your normal gear is enough.</p>")
-        if plan.bring and part in ("", "bring"):
+        if plan.bring and (part in ("", "bring") or self.brief and "bring" in self.unfolded):
             out += [] if part else ["<h3>Bring</h3>"]
             for text, ids, quests in plan.bring:
                 have = bool(owned & set(ids))
                 out.append(f"<p style='margin:3px 0'>{'<b style=color:#70d67a>✓</b>' if have else '•'} "
                            f"<b>{e(text)}</b>{small(note) if have else ''}"
                            f"<br>{small('for ')}{', '.join(map(quest, quests))}</p>")
+            out += [f"<p style='margin:3px 0'>{fold('bring')}</p>"] if self.brief else []
         if part == "bring":                     # the rest is about the way
             plan = Plan()
         if plan.stops:
-            out += [] if part else ["<h3>Route</h3>"]
-            if started:
-                out.append("<p style='margin:3px 0'>From your spawn</p>")
+            out += ["<h3>Route</h3>"] if self.brief or not part else []
             for n, s in enumerate(plan.stops, 1):
                 lines = "<br>".join(f"{e(text)}{f' <b>[{e(floor)}]</b>' if floor else ''} {quest(q)}{who(goal)}"
                                     for q, text, floor, goal in s.tasks)
@@ -368,10 +385,14 @@ class PlanPanel(QTextBrowser):
         if plan.end:
             out.append(f"<p style='margin:6px 0'>Exit: <b style='color:#70d67a'>{e(plan.end[0])}</b></p>")
         if plan.stops:
-            out.append(f"<p style='margin:3px 0'>{small(f'About {round(plan.length, -1):,.0f} m in straight lines. Walls, water and minefields are not taken into account. Check in the raid that this exit is open for you.')}</p>")
+            out.append("<p style='margin:3px 0'>" + small(f"About {round(plan.length, -1):,.0f} m on foot. " + (
+                "Check in the raid that this exit is open for you." if started or not self.brief else
+                "Click your spawn on the map to start there, or an exit to end there.")) + "</p>")
         for title, rows in (("Anywhere on the map", plan.anywhere), ("Items to hand in", plan.hand_in)):
-            if rows:
-                out.append(f"<h3>{title}</h3>" + "".join(
+            if rows and rows is plan.hand_in and "hand_in" not in self.unfolded:       # often a long list, and not for in the raid
+                out.append(f"<p style='margin:12px 0 3px 0'>{small(f'{title}: {len(rows)}')} {fold('hand_in')}</p>")
+            elif rows:
+                out.append(f"<h3>{title}</h3>" + (f"<p style='margin:3px 0'>{fold('hand_in')}</p>" if rows is plan.hand_in else "") + "".join(
                     f"<p style='margin:3px 0'>• {e(text)} {quest(q)}" + "".join(
                         who(goal) + (f" &nbsp;<a style='color:#5eb3ff' href='skip:{quote(goal, safe='')}'>Skip</a>" if skip else "")
                         for goal in goal) + "</p>" for q, text, *goal in rows))

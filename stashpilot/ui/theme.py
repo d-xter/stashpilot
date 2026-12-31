@@ -126,6 +126,7 @@ QLabel[look="warn"] {color: $gold}
 #header QLabel {color: $soft; background: transparent}
 #header QLabel#name {color: $text}
 #header QPushButton {padding: 7px 8px}
+#header QPushButton[look="menu"] {padding-right: 27px}
 """).replace("@", ICONS.as_posix())
 
 

@@ -15,7 +15,7 @@ RAID = ("Press <b>Enter raid</b> when you go in. In the raid, press O twice and 
 # view -> (title, what it is for, how to use it, good to know)
 HELP = {
     "home": ("StashPilot", "It tells you what your loot is worth, plans your raids and helps you build your hideout and guns.", [
-        "Set your <b>mode</b>, <b>level</b> and <b>edition</b> of the game at the top right. PvP, PvE and Seasonal each keep their own prices and progress.",
+        "Set your <b>mode</b>, <b>level</b> and <b>edition</b> of the game with the button at the top right. PvP, PvE and Seasonal each keep their own prices and progress.",
         "Pick a section, or one of the tools listed on it.",
         "Paste a stash screenshot anywhere with <b>Ctrl+V</b>, and it opens in Stash.",
         "Press <b>Sync quests</b> to get your quests from the game, and again after you handed some in. Much of the app gets better with them."], [
@@ -65,20 +65,21 @@ HELP = {
         "A scan cannot see whether an item was found in raid. The note in the list tells when it has to be.",
         "Quests that take nearly anything, like any food, are in this list but do not mark every item in your stash."]),
     "maps": ("Maps", "Plans a route past the quests you have on a map, and follows the raid with you.", [
-        "Choose at the top what the route is for: your <b>quests</b>, <b>loot</b> or <b>Battlepass documents</b>.",
-        "Tick the quests you have, or press <b>Sync quests</b>, and open a map.",
-        "On the right: <b>Route</b> has the steps in the best order, <b>Bring</b> what to take with you. Under <b>Quests</b> you untick the ones that you are not doing now, or press <b>Select recommended</b> for what you can really get done in one raid.",
+        "Press <b>Sync quests</b>, or tick the ones you have in the <b>Quest list</b>. Then open a map.",
+        "<b>Route</b> tells what to bring and has the steps in the best order. Under <b>Quests</b> you untick the ones that you are not doing now, or press <b>Select recommended</b> for what you can really get done in one raid.",
         "Click your spawn, or an exit where you want to end. Right-click takes that back.", RAID,
         "Mark each step as done. With <b>Undo</b> or Ctrl+Z you take the last one back. <b>Skip</b> leaves a step out of this raid "
-        "only, like kills you do not go for. You can bring it back at the end of the plan."], [
+        "only, like kills you do not go for. You can bring it back at the end of the plan.",
+        "Press <b>Leave raid</b> after it and choose whether you got out or died. Quests with all steps done are ticked, with handing over what "
+        "you found and getting out alive. Add what you did not mark, like kills, and save."], [
         "In a raid with your group everyone gets the same map: the quests that only others have are blue. Everyone presses "
         "<b>Enter raid</b> on the same map, and one raid screenshot is enough for all of you.",
         "The route finishes one area before it goes to the next, even when that is a little longer.",
         "A blue line runs under the ground. The route only changes level at real entrances, and names them.",
-        "<b>On the way</b>, under Quests, adds loot stops with a detour as big as you allow.",
+        "Above the maps you can also choose a route past <b>loot</b> or <b>Battlepass documents</b>.",
+        "<b>Route options</b> adds loot on the way, with a detour as big as you allow. It also plans two maps in one raid, or lets the route end at a transit.",
         "Of the quests that need their own weapon or armor, only one can be on at a time.",
-        "<b>Transit</b> plans two maps in one raid, or lets the route end at a transit.",
-        "Walls and minefields are not taken into account, so look where you walk."]),
+        "The route goes around deep water, minefields and fences on the map. Rocks, hills and closed buildings are not taken into account, so look where you walk."]),
     "guide": ("Quest Guide", "Works out which raids and quests bring you the furthest.", [
         "Press <b>Sync quests</b>. It reads the log files of the game and shows what changed before it saves anything.",
         "Choose what matters to you. Under <b>Plan settings</b>: your pace, how many raids to plan and where to start.",
@@ -124,7 +125,7 @@ HELP = {
         "The places are fixed, but there is not a document at every place in every raid.",
         "The exact places of season 2 are not published yet. The wiki names the same maps for both seasons, so the places of season 1 "
         "are used until they are. Icebreaker and End of the Line have documents too, but nobody published where.",
-        "In Maps, <b>On the way</b> can add these places to the route of your quests."]),
+        "In Maps, <b>Route options</b> can add these places to the route of your quests."]),
 }
 
 

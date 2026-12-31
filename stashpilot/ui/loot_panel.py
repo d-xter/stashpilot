@@ -169,7 +169,7 @@ def wanted(needed):
 
 
 class OnTheWay(QWidget):
-    """Below your quests: whether the route also goes past loot."""
+    """In the route options: whether the route also goes past loot."""
     changed = Signal()
 
     def __init__(self, cfg, save):
@@ -190,12 +190,12 @@ class OnTheWay(QWidget):
         row.addWidget(QLabel("On the way:"))
         row.addWidget(self.what, 1)
         row.addWidget(self.detour, 1)
-        self.detour.setVisible(bool(cfg["way_loot"]))
+        self.detour.setEnabled(bool(cfg["way_loot"]))       # not hidden: the menu that this is in would not grow with it
         self.what.currentIndexChanged.connect(self.setting)
         self.detour.currentIndexChanged.connect(self.setting)
 
     def setting(self):
         self.cfg.update(way_loot=ON_THE_WAY[self.what.currentText()], way_detour=self.detour.currentText())
-        self.detour.setVisible(bool(self.cfg["way_loot"]))
+        self.detour.setEnabled(bool(self.cfg["way_loot"]))
         self.save()
         self.changed.emit()

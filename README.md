@@ -19,7 +19,7 @@ The home screen has two sections, Stash and Map. Paste a stash screenshot anywhe
 - **Ammo** and **Keys**: which rounds to keep, what each key opens, and which keys you no longer
   need because their quests are completed
 - **Flea deals**: items that cost less on the flea than a trader pays
-- **Hideout**: choose your edition of the game at the top right, which sets the stash you started with. Click the
+- **Hideout**: choose your edition of the game with the button at the top right, which sets the stash you started with. Click the
   level of each other station once, and see everything that the rest of your hideout and the
   quests you did not complete still take. A stash scan then marks those items as “Needed for hideout” or
   “Needed for quest”, only as many as you can use
@@ -27,11 +27,14 @@ The home screen has two sections, Stash and Map. Paste a stash screenshot anywhe
 **Map**
 
 - **Maps**: tick your quests, get a route with things to bring, and follow a raid step by step.
+  The route goes around deep water, minefields and fences. Rocks, hills and closed buildings are not taken into account.
   In a raid, press O twice and Print Screen, then click Raid screenshot. It takes your newest Tarkov screenshot
   of the last 5 minutes by itself, or lets you choose one. The route starts where you stand and ends at an extract you have.
-  Click a transit to plan two maps in one raid, with one quest list and one list of things to bring.
+  Click a transit, or choose one under Route options, to plan two maps in one raid, with one quest list and one list of things to bring.
   Marked a step as done by mistake? Press Undo above the map, or Ctrl+Z. Skip leaves a step out of one raid,
-  like kills you do not go for. The route finishes one area before it goes to the next
+  like kills you do not go for. The route finishes one area before it goes to the next.
+  When you leave the raid, quests with all steps done are ready to hand in: handing over what you found and
+  getting out alive are ticked for you. Say that you died, and the quest items you found are open again
 - **Quest Guide**: plans your next raids, ranks your quests and lists the items and keys to get
 - **Group**: up to five players see which quests they have together, how far everyone is and which maps suit
   the group. One makes a group and sends the code to the others. There is no account and no server to run:
@@ -57,7 +60,7 @@ The home screen has two sections, Stash and Map. Paste a stash screenshot anywhe
   route, with the same steps, floors, extracts and raid screenshots as in Maps. Your quests can come along
 - **Battlepass documents**: a route past the places where the documents of this season lie. Untick the kinds
   you do not need any more
-- In Maps, “On the way” adds loot stops to the route of your quests, with a detour as big as you allow
+- In Maps, “Route options” can add loot stops to the route of your quests, with a detour as big as you allow
 
 What a place is worth is an estimate: tarkov.dev knows where things can lie, not how often they do.
 

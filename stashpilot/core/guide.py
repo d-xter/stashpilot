@@ -424,7 +424,8 @@ class Guide:
         spot = self.book.places[place]
         exits = [s for n, s in spot.exits if not planner.SPECIAL_EXIT.search(n)] or [s for _, s in spot.exits]
         speed, limit = PACES.get(o.pace, 2) * 60 / DETOUR, max(12, (spot.minutes or 40) * USABLE)
-        out = lambda p: min((distance(p, e) for e in exits), default=0)
+        far = spot.metres
+        out = lambda p: min((far(p, e) for e in exits), default=0)
         fight = 0.8 * (o.pmcs + (o.scavs if place in self.scavs else 0))
         worth = {j.quest.id: self.value(j.quest, o, path) for j in jobs}
 
@@ -465,9 +466,9 @@ class Guide:
                 if not route:
                     route, extra = [p], extra + SPAWN + out(p)
                     continue
-                options = [(distance(p, route[0]), 0),
-                           (distance(route[-1], p) + out(p) - out(route[-1]), len(route))]
-                options += [(distance(a, p) + distance(p, b) - distance(a, b), n)
+                options = [(far(p, route[0]), 0),
+                           (far(route[-1], p) + out(p) - out(route[-1]), len(route))]
+                options += [(far(a, p) + far(p, b) - far(a, b), n)
                             for n, (a, b) in enumerate(zip(route, route[1:]), 1)]
                 more, n = min(options)
                 route.insert(n, p)

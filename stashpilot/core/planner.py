@@ -7,6 +7,7 @@ import json
 import math
 import random
 import re
+import threading
 import time
 import urllib.parse
 from dataclasses import dataclass, field
@@ -14,6 +15,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from . import prices
+from . import terrain
 from . import wikiquests
 from .keys import API_TTL, SAME_MAP, _values
 
@@ -30,6 +32,7 @@ IN_RAID = ("shoot", "findItem", "extract", "useItem", "visit", "mark", "plantIte
 BELOW = re.compile(r"under|bunker|garage|tunnel|basement|technical|\(-", re.I)     # floors under the ground floor
 REACH, AGAIN = 0.8, 0.8    # what counts as nearby, as a part of the size of the route | metres for a metre walked before coming back
 LONGER = 1.25               # how much longer a route may get to finish one area before the next
+RETRY = 300             # seconds before a drawing that could not be read is tried again
 CROSS = 40              # metres that going under the ground costs where the ways in are not known
 # The only ways in and out under the ground, (x, y, z) at the surface. A route changes level nowhere else.
 # Reserve: surface accesses on re3mr's map of the tunnels; the storage bunker is read off the tarkov.dev picture.
@@ -163,6 +166,33 @@ class Place:
     layers: list = field(default_factory=list)      # floors, to tell which one a stop is on
     minutes: int = 0                                # length of a raid
     areas: dict = field(default_factory=dict)       # what area() found before
+    config: dict = field(default_factory=dict)      # how tarkov.dev draws it
+    things: list = field(default_factory=list)      # [(x, z)] where loot lies: a player can get there
+    lock: object = field(default_factory=threading.Lock, repr=False)
+    ground: object = field(default=None, repr=False)    # Terrain, once it is needed
+    tried: float = 0                                # when that failed last
+
+    def terrain(self):
+        """What is in the way on this map, or None when that is not known. Slow the first time ever: do not call it from the window"""
+        path = self.config.get("svgPath")
+        if not path or self.slug in terrain.SKIP:
+            return None
+        with self.lock:
+            if self.ground is None and time.time() - self.tried > RETRY:
+                try:
+                    self.ground = terrain.Terrain(self.config, cached(self.slug + ".svg", path).decode("utf8"),
+                                                  [(x, z) for x, _, z in self.spawns] + self.things)
+                except Exception:               # the route goes in straight lines then, as good as it gets
+                    self.tried = time.time()
+            return self.ground
+
+    def walk(self, a, b):
+        """Above the ground. -> metres from a to b, [corners (x, z) that you go around]"""
+        ground = self.terrain()
+        if not ground:
+            return distance(a, b), []
+        metres, corners = ground.way((a[0], a[2]), (b[0], b[2]))
+        return metres + 2 * abs(a[1] - b[1]), corners
 
     def floor(self, spot):
         return self.level(spot)[0]
@@ -176,10 +206,12 @@ class Place:
         return self.areas[spot]
 
     def way(self, a, b):
-        """-> metres from a to b, and the ways in and out you take: [(name, spot, whether you go down)]"""
+        """-> metres from a to b, the ways in and out you take: [(name, spot, whether you go down)],
+        and what you go around: [[(x, z)] between each two of a, those ways and b]"""
         here, there = self.area(a), self.area(b)
         if here == there:
-            return distance(a, b), []
+            metres, corners = (distance(a, b), []) if here else self.walk(a, b)
+            return metres, [], [corners]
         known, extra, options = WAYS.get(self.name, {}), 0, []
         for area, down in ((here, False), (there, True)):
             if area:
@@ -190,10 +222,16 @@ class Place:
         best = None
         for doors in itertools.product(*options):
             line = [a, *(d[1] for d in doors), b]
-            m = sum(distance(p, q) for p, q in zip(line, line[1:]))
+            under, m, around = bool(here) and bool(known.get(here)), 0, []
+            for n, (p, q) in enumerate(zip(line, line[1:])):
+                if n:
+                    under = doors[n - 1][2]
+                metres, corners = (distance(p, q), []) if under else self.walk(p, q)
+                m += metres
+                around.append(corners)
             if best is None or m < best[0]:
-                best = m, list(doors)
-        return best[0] + extra, best[1]
+                best = m, list(doors), around
+        return best[0] + extra, best[1], best[2]
 
     def metres(self, a, b):
         return self.way(a, b)[0]
@@ -238,6 +276,7 @@ class Plan:
     todo: list = field(default_factory=list)        # names of the quests with something to do here
     length: float = 0
     legs: dict = field(default_factory=dict)        # number of a stop -> ways in and out before it. The exit is one more
+    around: dict = field(default_factory=dict)      # number of a stop -> what you go around before it, see Place.way
     below: bool = False                             # whether the route begins under the ground
     links: dict = field(default_factory=dict)       # quest name -> wiki page
     loot: tuple | None = None                       # (stops, what they are worth, minutes for the route), see loot.py
@@ -270,7 +309,9 @@ class QuestBook:
             names[m["id"]] = name = SAME_MAP.get(name, name)
             slug = name.lower().replace(" ", "-")
             place = self.places.setdefault(name, Place(name, slug, set(), layers=(
-                configs.get(slug, {}).get("layers") or [])))
+                configs.get(slug, {}).get("layers") or []), config=configs.get(slug, {})))
+            place.things += [(l["position"]["x"], l["position"]["z"]) for kind in ("lootLoose", "lootContainers")
+                             for l in m.get(kind) or [] if l.get("position")]
             place.ids.add(m["id"])
             place.minutes = min(place.minutes or 999, m.get("raidDuration") or 999)
             known = {n for n, _ in place.exits}
@@ -408,6 +449,11 @@ class QuestBook:
                     todo.append(ids[0])
         return past
 
+    def prepare(self):
+        """Reads the ground of all maps, so that no route has to wait for it later. Slow the first time"""
+        for place in self.places.values():
+            place.terrain()
+
     # ---- after a raid
     def unlocked(self, completed, active, done, level):
         """What completing these quests does. active: the quests you have, done: known finished ones.
@@ -498,6 +544,9 @@ class QuestBook:
                 b[2].append(quest.name)
             b[3][g.id] = b[3].get(g.id, 0) + count       # g: the goal being looked at
 
+        named = re.compile(rf" (?:on|at|in) (?:the )?{re.escape(place.removeprefix('The '))}(?= \(|$)")
+        brief = lambda text: named.sub("", text)        # you know which map you are on
+
         for q in self.quests:
             if q.id not in active:
                 continue
@@ -573,14 +622,14 @@ class QuestBook:
                     groups = _clusters(places, here.metres)
                     for n, c in enumerate(groups):
                         found.setdefault(o.get("questItem"), []).append(len(nodes))
-                        nodes.append(dict(q=q.name, id=g.id, spots=[c], after=[], text=g.text + (
+                        nodes.append(dict(q=q.name, id=g.id, spots=[c], after=[], text=brief(g.text) + (
                             f" (possible spot {n + 1} of {len(groups)})" if len(groups) > 1 else "")))
                 elif spots:
-                    nodes.append(dict(q=q.name, id=g.id, text=g.text, spots=spots, after=list(
+                    nodes.append(dict(q=q.name, id=g.id, text=brief(g.text), spots=spots, after=list(
                         found.get(o.get("questItem"), [])) if kind == "plantQuestItem" else []))
                 else:
                     unknown = kind not in ("shoot", "findItem", "extract", "other")
-                    out.anywhere.append((q.name, g.text + (" – exact place not known" if unknown else ""), g.id))
+                    out.anywhere.append((q.name, brief(g.text) + (" – exact place not known" if unknown else ""), g.id))
             if open_here:
                 for m, ids in q.keys:
                     if ids and m in here.ids and not any(
@@ -624,11 +673,11 @@ class QuestBook:
 
     def connect(self, plan, place, start):
         """Works out how to get from stop to stop: length, and the ways in and out of bunkers."""
-        here, plan.legs, plan.length = self.places[place], {}, 0
+        here, plan.legs, plan.around, plan.length = self.places[place], {}, {}, 0
         line = [start] + [s.spot for s in plan.stops] + [plan.end and plan.end[1]]
         for n, (a, b) in enumerate(zip(line, line[1:]), 1):
             if a and b:
-                metres, doors = here.way(a, b)
+                metres, doors, plan.around[n] = here.way(a, b)
                 plan.length += metres
                 if doors:
                     plan.legs[n] = doors
@@ -667,13 +716,14 @@ def _tidy(best, others, d, started, after):
         away = np.clip(at[:, None, :] - at[:, :, None] - d[rows, cols], 0, near)    # walked between them for nothing
         value = total + AGAIN * (close[rows, cols] * away * upper).max(axis=1).sum(axis=1) + 5 * np.clip(total - most, 0, None)
         if len(pairs):
-            place = np.zeros((len(routes), len(d)), int)
+            place = np.zeros((len(routes), d.shape[1]), int)
             np.put_along_axis(place, routes, np.arange(n)[None, :], 1)
             value = value + 1e6 * (place[:, pairs[:, 0]] > place[:, pairs[:, 1]]).any(axis=1)
         return value
 
     # many routes at once, each changed a little again and again. Worse ones are kept less and less often
     many, steps, dice = 96, 250 + 50 * n, np.random.default_rng(1)
+    steps = int(steps * min(1, (30 / n) ** 3))      # a try takes longer with more stops, and nobody waits a minute
     starts = [best, *others[:7]]
     routes = np.array([starts[k % len(starts)] for k in range(many)])
     value = costs(routes)

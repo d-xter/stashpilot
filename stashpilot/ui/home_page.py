@@ -27,13 +27,14 @@ SECTIONS = {
         "flips": ("Flea deals", "Buy on the flea, sell to a trader"),
         "hideout": ("Hideout", "What you still need")}),
     "quests": Section("Map", "Plan your raids around your quests or loot", {
-        "maps": ("Maps", "Pick a map, get a route, follow the raid"),
+        "maps": ("Maps", "A route past your quests, loot or documents"),
         "loot": ("Loot routes", "The best way past loot"),
         "docs": ("Battlepass documents", "The quickest way past them"),
         "guide": ("Quest Guide", "What to do next"),
         "group": ("Group", "The quests you and your friends share"),
         "guns": ("Gun builder", "Best builds, quest guns")}),
 }
+WITHIN = ("loot", "docs")       # you choose these on the Maps page itself, so they are no tool on the card
 VIEWS = {view: name for s in SECTIONS.values() for view, (name, _) in s.tools.items()}
 
 
@@ -109,7 +110,7 @@ class SectionCard(Alive, QWidget):
         rows = QVBoxLayout(self.tools)
         rows.setContentsMargins(0, 0, 0, 0)
         rows.setSpacing(3)
-        for view, (name, about) in section.tools.items():
+        for view, (name, about) in ((v, t) for v, t in section.tools.items() if v not in WITHIN):
             row = ToolRow(view, name, about)
             row.clicked.connect(lambda _=False, v=view: self.picked.emit(v))
             rows.addWidget(row)

@@ -64,19 +64,12 @@ class RaidCard(Hover, QFrame):
         self.select(False)
 
     def show_time(self, minutes):
-        r, lines = self.raid, []
-        done = r.finishes + r.hand_in
-        if done:
-            lines.append(f"<span style='color:#70d67a'><b>Finishes {len(done)}:</b></span> {names(done, 5)}")
-        if r.moves:
-            lines.append(f"<span style='color:#f5c542'><b>Progress on {len(r.moves)}:</b></span> "
-                         + names([q for q, _ in r.moves], 3))
-        if r.opens:
-            lines.append(f"<span style='color:#5eb3ff'><b>Opens {len(r.opens)}:</b></span> "
-                         + names([q for q, _ in r.opens], 3))
+        r = self.raid                   # only how much: the names stand under "Why this raid"
+        lines = [f"<span style='color:{color}'><b>{word} {len(what)}</b></span>" for word, color, what in (
+            ("Finishes", "#70d67a", r.finishes + r.hand_in), ("Progress on", "#f5c542", r.moves), ("Opens", "#5eb3ff", r.opens)) if what]
         night = f" &nbsp;{clock(r.hours)}" if r.hours else ""
         self.text.setText(f"<span style='font-size:16px'><b>{self.n + 1}. &nbsp;{e(r.place)}</b></span>"
-                          f"{small(f' &nbsp;about {minutes:.0f} min{night}')}<br>" + "<br>".join(lines))
+                          f"{small(f' &nbsp;about {minutes:.0f} min{night}')}<br>" + " &nbsp;·&nbsp; ".join(lines))
 
     def select(self, on):
         self.glide("on", on, 180)
@@ -121,6 +114,7 @@ class GuidePage(QWidget):
         self.market, self.prices, self.guide, self.made_of = None, {}, None, None
         self.job, self.route, self.options, self.chosen, self.stop = 0, None, None, 0, 0
         self.details, self.busy, self.cards, self.found, self.free = {}, set(), [], [], []
+        self.all_left_out = False               # whether you opened the list of quests that are in no raid
         self.from_start = False                 # show the first raid when the next plan is ready
         self.opened, self.sent = set(), {}      # quests folded open | map -> quests this page switched off there
         self.spare = None                       # a Guide that was made for a recommendation
@@ -475,7 +469,7 @@ class GuidePage(QWidget):
         if not self.market:
             text += "<br>" + small("No prices yet, so expensive keys are not left out.")
         self.info.setText(text)
-        self.info.setToolTip("Times and kills are estimates. You can set your own pace and kills under Settings.")
+        self.info.setToolTip("Times and kills are estimates. You can set your own pace and kills under Plan settings.")
 
     def fill_cards(self):
         while self.list.count():
@@ -501,8 +495,10 @@ class GuidePage(QWidget):
         if self.first.currentText() != BEST:
             extra.append("<a style='color:#5eb3ff' href='map:'>Let the guide choose the first map</a>")
         if self.route.left_out:
-            extra.append("<b>Not in any raid</b><br>" + "<br>".join(
-                f"{e(q.name)}: {small(e(why))}" for q, why in self.route.left_out))
+            extra.append(
+                "<b>Not in any raid</b> &nbsp;<a style='color:#5eb3ff' href='left'>Hide</a><br>" + "<br>".join(
+                f"{e(q.name)}: {small(e(why))}" for q, why in self.route.left_out) if self.all_left_out else
+                f"<b>Not in any raid:</b> {len(self.route.left_out)} quest{'s' * (len(self.route.left_out) != 1)} &nbsp;<a style='color:#5eb3ff' href='left'>Show</a>")
         if extra:
             label = QLabel("<br><br>".join(extra), wordWrap=True, textFormat=Qt.RichText)
             label.setContentsMargins(6, 8, 6, 8)
@@ -513,6 +509,13 @@ class GuidePage(QWidget):
     def link(self, to):
         if to == "quests":
             self.quests_wanted.emit()
+        elif to == "left":
+            self.all_left_out = not self.all_left_out
+            self.fill_cards()
+            for card in self.cards:
+                card.select(card.n == self.chosen)
+                if card.n in self.details:
+                    card.show_time(self.details[card.n][1])
         elif to.startswith("map:"):
             self.first.setCurrentText(to[4:] or BEST)
 

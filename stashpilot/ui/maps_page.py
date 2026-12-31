@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (QFileDialog, QFrame, QHBoxLayout, QLabel, QMenu, 
                                QVBoxLayout, QWidget)
 
 from ..core import prices, raidshot, scan
+from ..core.debrief import Debrief
 from ..core.keys import API_TTL, WIKI, _values
 from .map_view import Drawing, MapView
 from ..core.guide import DETOUR, PACES
@@ -362,17 +363,17 @@ class MapsPage(QWidget):
         self.quests = QuestPanel(cfg, save)
         self.mine = RaidList()
         self.loot, self.way = LootPanel(cfg, save), OnTheWay(cfg, save)
-        self.mine.layout().addWidget(self.way)
         self.text = PlanPanel()
-        self.text.part = "route"
-        self.parts = Parts({"loot": "Loot", "quests": "Quests", "bring": "Bring", "route": "Route"})    # what you see beside an opened map
+        self.text.part, self.text.brief = "route", True
+        self.parts = Parts({"route": "Route", "quests": "Quests", "loot": "Loot"})      # what you see beside an opened map
         self.parts.choose("route")
         self.parts.picked.connect(self.show_part)
         self.back = deck(Button("All maps"), "back")
         self.goals = Parts({QUESTS: "Quests", LOOT: "Loot", DOCS: "Battlepass documents"})
         self.goals.setToolTip("What the route is for")
         self.goals.picked.connect(self.aimed)
-        self.toggle = deck(Button("Quest list", checkable=True, checked=cfg["quests_open"]), "quests")
+        self.toggle = deck(Button("Quest list", checkable=True, checked=cfg["quests_list"]), "quests")
+        self.toggle.setToolTip("All quests of the game, to tick the ones you have. Sync quests does that for you.")
         self.best = look(deck(Button("Select recommended"), "priority", dark=True), "main")
         self.best.setToolTip("Switches on what you can really get done here in one raid,\n"
                              "with your pace and kills from the Plan settings of the Quest Guide")
@@ -398,15 +399,16 @@ class MapsPage(QWidget):
                                  "Off: it ends at a normal extract. You can still click a transit on the map.")
         self.transits.toggled.connect(self.transits_toggled)
         self.view.transits = self.transits.isChecked()
-        self.onward = deck(Button("Transit"), "onward")
-        self.onward.setToolTip("Plan two maps in one raid: your quests, things to bring and route for both.\n"
-                               "You can also click a transit on the map.")
+        self.onward = deck(Button("Route options"), "settings")
+        self.onward.setToolTip("Loot on the way, ending at a transit, and two maps in one raid")
         look(self.onward, "menu")
         self.ending = QWidgetAction(self.onward)        # belongs to the button: the menu is emptied each time
         self.transits.setContentsMargins(0, 0, 0, 0)
         room = QWidget()
-        inside = QHBoxLayout(room)
+        inside = QVBoxLayout(room)
         inside.setContentsMargins(14, 8, 14, 8)
+        inside.setSpacing(10)
+        inside.addWidget(self.way)
         inside.addWidget(self.transits)
         self.ending.setDefaultWidget(room)
         menu = QMenu(self.onward)
@@ -629,7 +631,7 @@ class MapsPage(QWidget):
                 old.lift()
         self.back.setVisible(opened)
         self.goals.choose(self.aim)
-        self.goals.setVisible(not self.now())
+        self.goals.setVisible(not opened)           # you chose that before you opened the map
         self.hint.setText(f"<b style='font-size: 17px'>{self.place}</b>&nbsp;&nbsp; " + (
                               "<span style='color:#f5c542'>Where did you spawn? Click the nearest blue ?</span>" + (
                                   " Your extracts are set." if self.exits else "")
@@ -638,15 +640,17 @@ class MapsPage(QWidget):
                               if self.ahead() else
                               "In the game: O twice, then the screenshot key. Then “Raid screenshot”."
                               if self.in_raid_here() and not (self.start and self.exits) else
-                              "Click a step, your spawn, an exit or a transit. Right-click resets.")
+                              {LOOT: "Loot route", DOCS: "Battlepass documents"}.get(self.aim, ""))
                           if opened else "<b>Pick a map</b> to see your route"
-                          if self.aim == QUESTS else "<b>Choose what you want</b> on the right, then pick a map")
+                          if self.aim == QUESTS and self.quests.active() else
+                          "Press <b>Sync quests</b> to get your quests from the game, then pick a map" if self.aim == QUESTS else
+                          "<b>Choose what you want</b> on the right, then pick a map")
         looting = self.aim != QUESTS
         self.toggle.setVisible(not opened and not looting)
         self.way.setVisible(not looting)
         self.show_trip()
         quests = self.with_quests()
-        for key, on in (("loot", looting), ("quests", quests), ("bring", quests)):
+        for key, on in (("loot", looting), ("quests", quests)):
             self.parts.buttons[key].setVisible(on)
         if not self.parts.buttons[self.parts.now()].isVisibleTo(self.parts):
             self.parts.choose("route")
@@ -658,7 +662,7 @@ class MapsPage(QWidget):
         deck(self.adding, "back" if self.adding.isChecked() else "add")
         for w, on in ((self.loot, part == "loot" if opened else looting),
                       (self.quests, not looting and (part == "quests" and self.adding.isChecked() if opened else self.toggle.isChecked())),
-                      (self.mine, part == "quests" and not self.adding.isChecked()), (self.text, part in ("bring", "route"))):
+                      (self.mine, part == "quests" and not self.adding.isChecked()), (self.text, part == "route")):
             if not on:
                 w.hide()                # first, or both would need room for a moment
             else:
@@ -668,21 +672,18 @@ class MapsPage(QWidget):
         self.show_clock()
 
     def show_part(self, part):
-        """The part of the plan to see beside the map. "bring" and "route" are the same text panel."""
+        """The part of the plan to see beside the map"""
         self.parts.choose(part)
-        if part in ("bring", "route"):
-            self.text.show_part(part)
         self.arrange()
 
     def count_parts(self):
         """How much there is in each part, on its button"""
         on = sum(i.checkState(0) == Qt.Checked for i in self.mine.items())
-        for key, name, n in (("quests", "Quests", on), ("bring", "Bring", len(self.plan.bring) if self.plan else 0),
-                             ("route", "Route", len(self.plan.stops) if self.plan else 0)):
+        for key, name, n in (("quests", "Quests", on), ("route", "Route", len(self.plan.stops) if self.plan else 0)):
             self.parts.buttons[key].setText(f"{name}  {n}" if n else name)
 
     def toggled(self, on):
-        self.cfg["quests_open"] = on
+        self.cfg["quests_list"] = on
         self.arrange()
         self.save()
 
@@ -712,7 +713,7 @@ class MapsPage(QWidget):
         if not book or self.place not in book.places or self.ahead() or self.aim != QUESTS:
             return
         menu.addSeparator()
-        menu.addAction("Or plan the next map too:").setEnabled(False)
+        menu.addAction("Go on to another map in the same raid:").setEnabled(False)
         mine = self.quests.active()
         asked = {}
         for q, to, _ in book.ways(self.place, mine, self.finished()):
@@ -834,7 +835,7 @@ class MapsPage(QWidget):
         self.asked += 1
         self.best.setEnabled(True)
         self.best.setText("Select recommended")
-        self.text.say("")
+        self.text.say("Working out the route…" if place and self.quests.book else "")
         self.card.hide()
         self.adding.setChecked(False)
         self.show_part("quests" if place and self.aim == QUESTS and self.quests.book and not any(
@@ -1429,7 +1430,7 @@ class MapsPage(QWidget):
             if self.ahead():            # the raid begins on the first map
                 self.show_leg(0)
             self.cfg["raid"] = dict(mode=self.quests.mode, place=self.place, since=time.time(), done=[], path=[], theirs={}, mine=[], skip=[], hide=[],
-                                    to=self.target(), aim=self.aim)
+                                    to=self.target(), aim=self.aim, had=list(self.quests.saved("quests_steps")))
             self.looted = set()
             self.show_part("route")
             self.remember()         # a start you clicked before
@@ -1440,7 +1441,7 @@ class MapsPage(QWidget):
                 self.show_stop(1)
         elif r["mode"] != self.quests.mode or not self.quests.book:
             mode = next((k for k, v in prices.MODES.items() if v == r["mode"]), r["mode"])
-            self.status(f"This raid was started in {mode}. Switch Prices to {mode} to leave it.")
+            self.status(f"This raid was started in {mode}. Switch your profile to {mode} at the top right to leave it.")
         else:
             self.leave()
 
@@ -1454,10 +1455,15 @@ class MapsPage(QWidget):
         off = {leg: set(self.cfg["quests_off"].get(r["mode"], {}).get(leg, [])) for leg in legs}
         yours = [q for q in book.quests if q.id in mine]
         here = [q for q in yours if any(q.id not in off[leg] and (leg in q.maps or not q.maps) for leg in legs)]
-        here.sort(key=lambda q: not set(legs) & set(q.maps))       # quests for any map last
-        done = self.quests.saved("quests_done")
-        dialog = LeaveDialog(self, " → ".join(legs), self.time_text(), here, [q for q in yours if q not in here],
-                             set(self.quests.saved("quests_steps")), lambda ids: book.unlocked(ids, mine, done, self.level()))
+        done, steps = self.quests.saved("quests_done"), set(self.quests.saved("quests_steps"))
+        before = set(r["had"]) if "had" in r else steps - set(r.get("mine", []))     # a raid from before an update has no "had"
+        ids = {i for leg in legs if leg in book.places for i in book.places[leg].ids}
+        last = book.places[r["place"]].ids if r["place"] in book.places else ()
+        group = self.players()          # you first, empty without a group
+        dead = bool(group) and group[0][2]
+        dialog = LeaveDialog(self, " → ".join(legs), self.time_text(),
+                             Debrief(yours, {q.id for q in here}, steps, before, ids, last, dead),
+                             lambda ids: book.unlocked(ids, mine, done, self.level()))
         left = dialog.exec() == LeaveDialog.Accepted
         if left and dialog.to_sync:
             self.finish([], [], [], dialog.step_states())

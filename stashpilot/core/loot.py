@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from . import planner, prices
 from .guide import DETOUR, PACES
 from .keys import API_TTL, SAME_MAP, _values
-from .planner import SAME_STOP, Stop, _point
+from .planner import distance, SAME_STOP, Stop, _point
 
 MONEY, NEEDED, DOCS, ITEM, BOX = "money", "needed", "docs", "item", "box"
 LOOSE = 0.4             # how often something lies on a loose spot: a guess
@@ -175,7 +175,7 @@ class LootBook:
                 continue
             x, z = s.at[0] // SAME_STOP, s.at[2] // SAME_STOP
             near = [k for a in (-1, 0, 1) for b in (-1, 0, 1) for k in grid.get((x + a, z + b), ()) if k not in used
-                    and here.metres(s.at, rows[k][1].at) <= SAME_STOP and here.area(s.at) == here.area(rows[k][1].at)]
+                    and distance(s.at, rows[k][1].at) <= SAME_STOP and here.area(s.at) == here.area(rows[k][1].at)]
             used.update(near)
             parts = [(rows[k][1], rows[k][2]) for k in sorted(near)]
             haul = Haul(s.at, sum(rows[k][0] for k in near), sum(SEARCH["box" if p.box else "loose"] for p, _ in parts), parts)
@@ -203,7 +203,7 @@ class LootBook:
         fixed, hauls = [s.spot for s in plan.stops], self.hauls(place, aim, skip)
         found, free = [], []
         for h in hauls:                                 # what lies at a stop you make anyway costs no walking
-            at = next((n for n, s in enumerate(fixed) if here.area(s) == here.area(h.at) and here.metres(s, h.at) <= SAME_STOP), None)
+            at = next((n for n, s in enumerate(fixed) if here.area(s) == here.area(h.at) and distance(s, h.at) <= SAME_STOP), None)
             (free.append(h) if at is None else found.append((at, h)))
         budget = minutes * 60 - sum(h.seconds for _, h in found) * bool(fixed)
         for at, h in found:

@@ -12,7 +12,7 @@ import cv2
 import numpy as np
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QImage, QKeySequence, QPainter, QPixmap, QShortcut
-from PySide6.QtWidgets import (QApplication, QButtonGroup, QComboBox, QFileDialog, QFrame, QGraphicsScene, QHeaderView,
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QComboBox, QFileDialog, QFormLayout, QFrame, QGraphicsScene, QHeaderView,
                                QGraphicsView, QHBoxLayout,
                                QLabel, QMainWindow, QMessageBox, QProgressBar, QSlider,
                                QSpinBox, QSplitter, QStackedWidget, QTableWidget, QTableWidgetItem, QVBoxLayout,
@@ -40,7 +40,7 @@ from ..core.prices import MODES, TTL, Market, age, downloaded
 SETTINGS = ROOT / "settings.json"
 DEFAULTS = {"mode": "PvP", "edition": "Standard", "threshold": 10000, "level": 79, "skip_wishlist": True, "dogtags": True, "view": "home", "last": {},
             "keep": [], "ammo_damage": 0, "ammo_pen": 40, "ammo_both": True, "ammo_flesh": False,
-            "quests_open": True, "quests_show": "open",
+            "quests_list": False, "quests_show": "open",
             "quests_active": {}, "quests_steps": {}, "map_ticks": {}, "quests_done": {}, "quests_off": {}, "raid": None, "shots_folder": "", "use_transits": False,
             "quests_synced": {}, "logs_folder": "",
             "flip_least": 2000, "flip_hours": "6 hours", "flip_earlier": True, "flip_worn": False,
@@ -55,6 +55,7 @@ DEFAULTS = {"mode": "PvP", "edition": "Standard", "threshold": 10000, "level": 7
             "group": None, "group_name": "", "group_shared": True, "group_accept": True,
             "tour_seen": False, "notice_seen": False, "profile_set": False, "update_asked": ""}
 MAP_VIEWS = {"maps": "quests", "loot": "loot", "docs": "docs"}      # one page and one tab, for different things
+PRICED = ("trader", "flea", "ammo", "keys", "flips", "hideout", "guns", "loot")        # views where prices matter
 PAGES = ("home", *MAP_VIEWS, "flips", "hideout", "guide", "group", "guns")     # views that do not show the screenshot
 LABELS = {"trader": "Sell to trader", "noprice": "No flea price", "later": "Keep for flea", "flea": "Flea", "none": "Can't sell", "keep": "Keep",
           "hideout": "Needed for hideout", "quest": "Needed for quest",
@@ -270,7 +271,7 @@ class Window(QMainWindow):
             b = Button(text)
             b.clicked.connect(lambda _=False, fn=fn: fn())
             zoom.addWidget(b)
-        zoom.addWidget(QLabel("Scroll to zoom, drag to move, double-click to fit"))
+        self.view.setToolTip("Scroll to zoom, drag to move, double-click to fit")
         zoom.addStretch()
         left.addLayout(zoom)
         self.table = QTableWidget(0, 7)
@@ -406,9 +407,8 @@ class Window(QMainWindow):
         return [
             Step("home", "Welcome to StashPilot", "It tells you what your loot is worth and plans your raids around your "
                  "quests. Here is a quick look around."),
-            Step("home", "Your mode, level and edition", "Check that these match your character, and change your level when it goes up. PvP, PvE "
-                 "and Seasonal each have their own prices and quests. The edition tells which stash you start with.",
-                 lambda: [*self.mode_labels, self.mode, self.level, self.edition], live=True),
+            Step("home", "Your mode, level and edition", "Click here to check that they match your character, and to change your level when it goes "
+                 "up. PvP, PvE and Seasonal each have their own prices and quests.", lambda: [self.profile], live=True),
             Step(self.scan_view, "Scan your stash", "In the game, open your stash and press <b>Win+Shift+S</b> to take a "
                  "screenshot. Then press <b>Ctrl+V</b> here, and every item gets its price.", lambda: [self.pages]),
             Step(self.scan_view, "One screenshot, many answers", "Switch between these tabs to see what to sell to a trader "
@@ -520,20 +520,25 @@ class Window(QMainWindow):
         self.how = HelpButton()
         row.addWidget(self.how)
         row.addSpacing(8)
-        self.mode_labels = [QLabel("Mode"), QLabel("My level"), QLabel("Edition")]
-        for label, w in zip(self.mode_labels, (self.mode, self.level, self.edition)):
-            label.setStyleSheet("font-size: 10px")
-            field = QVBoxLayout()               # the name above it: there is no room beside it
-            field.setContentsMargins(4, 3, 0, 5)
-            field.setSpacing(1)
-            field.addStretch()
-            field.addWidget(label)
-            field.addWidget(w)
-            field.addStretch()
-            row.addLayout(field)
+        fields = QWidget()                      # what you set once, behind one button
+        form = QFormLayout(fields)
+        form.setContentsMargins(14, 12, 14, 12)
+        for name, w in (("Mode", self.mode), ("My level", self.level), ("Edition", self.edition)):
+            w.setMinimumWidth(130)
+            form.addRow(name, w)
+        self.profile = theme.deck(Button(), "player")
+        self.profile.setToolTip("Your game mode, level and edition of the game")
+        popover(self.profile, fields)
+        row.addWidget(self.profile)
+        for changed in (self.mode.currentTextChanged, self.level.valueChanged):
+            changed.connect(self.show_profile)
+        self.show_profile()
         self.edition.setToolTip("The edition of the game you bought. It decides which stash you start with in the hideout.")
         self.mode.setToolTip("Prices and quest progress are kept apart for each of these")
         return top
+
+    def show_profile(self, _=None):
+        self.profile.setText(f"{self.mode.currentText()}  ·  Level {self.level.value()}")
 
     def arrange(self):
         """Shows the tabs and settings that belong to the current view."""
@@ -556,6 +561,8 @@ class Window(QMainWindow):
             if key == here:
                 b.setChecked(True)
         self.scan_bar.setVisible(view not in PAGES and self.img is not None)
+        for w in (self.age, self.reload):
+            w.setVisible(view in PRICED)
         self.rules.setVisible(view != "keys")
         self.flea_rule.setVisible(view != "ammo")
         edge = 0 if view == "home" else 9
@@ -973,7 +980,7 @@ class Window(QMainWindow):
                         cell.setText(text + " ⚠")
                 self.table.setItem(n, col, cell)
         checks = sum(r.verdict in ("unknown", "gun", "noprice") for r in shown)
-        self.status.emit(f"{len(shown)} {'ammo stacks' if ammo else 'items'}, {checks} to check yourself. "
+        self.status.emit(f"{len(shown)} {'ammo stack' if ammo else 'item'}{'s' * (len(shown) != 1)}, {checks} to check yourself. "
                          f"{c['mode']} prices."
                          + (f" Flea is in {self.scanner.market.currency}, shown in roubles at "
                             f"{self.scanner.market.rate} ₽ each."
@@ -1189,7 +1196,7 @@ class Window(QMainWindow):
                 self.table.setItem(n, col, cell)
         checks = sum(r.verdict == "unknown" for r in self.results)
         self.status.emit(
-            f"{sum(len(g) for g in groups)} keys, {checks} to check yourself. "
+            f"{(n := sum(len(g) for g in groups))} key{'s' * (n != 1)}, {checks} to check yourself. "
             + ("Could not update key info, some may be missing. " if self.guide.failed else "")
             + "Places and loot: Escape from Tarkov Wiki, CC BY-NC-SA.")
 
