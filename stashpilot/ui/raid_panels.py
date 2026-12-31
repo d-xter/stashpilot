@@ -31,6 +31,7 @@ class RaidList(QWidget):
     changed = Signal(list)              # ids that are switched off
     wanted = Signal(str)                # quest to show on the map
     died = Signal(str, bool)            # id of a player in your group, dead or alive again
+    boost = Signal(str, bool)           # id of a player in your group, to boost or not any more
 
     def __init__(self):
         super().__init__()
@@ -42,7 +43,8 @@ class RaidList(QWidget):
         box.setContentsMargins(0, 0, 0, 0)
         self.group = Button()
         look(self.group, "menu")
-        self.group.setToolTip("Mark who died: they are left out of the quest progress until their next raid")
+        self.group.setToolTip("Boost players: only their quests are shown, for everyone in the group.\n"
+                              "Mark who died: they are left out of the quest progress until their next raid")
         self.group.setMenu(QMenu(self.group))
         self.group.hide()
         top = QHBoxLayout()
@@ -51,18 +53,19 @@ class RaidList(QWidget):
         box.addLayout(top)
         box.addWidget(self.tree, 1)
         self.place, self.folded, self.theirs = None, {}, {}
-        self.gear, self.note = {}, ""        # quests that need their own weapon or clothes | what just changed
+        self.gear, self.boosted, self.note = {}, (), ""        # quests that need their own weapon or clothes | what just changed
         self.tree.itemChanged.connect(self.ticked)
         self.tree.itemDoubleClicked.connect(lambda i, _: i.data(0, Qt.UserRole) and self.wanted.emit(i.data(0, Qt.UserRole)))
         self.tree.itemCollapsed.connect(lambda i: self.folded.__setitem__(i.data(0, Qt.UserRole + 1), True))
         self.tree.itemExpanded.connect(lambda i: self.folded.__setitem__(i.data(0, Qt.UserRole + 1), False))
         self.tree.setProperty("doubles", True)
 
-    def fill(self, place, quests, off, to="", friends=lambda quest: [], theirs={}, gear={}):
+    def fill(self, place, quests, off, to="", friends=lambda quest: [], theirs={}, gear={}, boosted=()):
         """to: map you go on to by transit. friends: gives the names of those in your group who have a quest too.
         theirs: {quest id: names} of the quests that only the others in this raid have
-        gear: {quest id: what it makes you take along}, for the quests of which you can do one at a time"""
-        self.theirs, self.gear = theirs, gear
+        gear: {quest id: what it makes you take along}, for the quests of which you can do one at a time
+        boosted: names of the players whose quests are the only ones here"""
+        self.theirs, self.gear, self.boosted = theirs, gear, boosted
         if place != self.place:
             self.note = ""
         quests = sorted(quests, key=lambda q: (not any(g.raw.get("zones") or g.raw.get("possibleLocations") for g in q.goals), q.name.lower()))
@@ -95,20 +98,26 @@ class RaidList(QWidget):
                     item.setText(0, f"{item.text(0)}  · {gear[q.id]}")
                 item.setData(0, Qt.UserRole, q.id)
                 item.setCheckState(0, Qt.Unchecked if q.id in off else Qt.Checked)
-                item.setToolTip(0, (f"You do not have this quest, {' and '.join(theirs[q.id])} does. Everyone in the raid sees the same.\n"
+                item.setToolTip(0, (f"To do for {' and '.join(theirs[q.id])}.\n" if boosted and q.id in theirs else
+                                    f"You do not have this quest, {' and '.join(theirs[q.id])} does. Everyone in the raid sees the same.\n"
                                     if q.id in theirs else f"Also in your group: {', '.join(also)}\n" if also else "") + "\n".join([f"From {q.trader}", *("• " + g.text for g in q.goals)]))
             group.setExpanded(not self.folded.get(name[:6], name == ANY))
         self.color()
         self.tree.blockSignals(False)
         self.tree.verticalScrollBar().setValue(at)
 
-    def set_players(self, players):
-        """players: [(id, name, dead)] of your group, you first. Empty without one."""
+    def set_players(self, players, boosted=()):
+        """players: [(id, name, dead)] of your group, you first. Empty without one. boosted: ids"""
         self.group.setVisible(len(players) > 1)
         dead = sum(d for _, _, d in players)
         self.group.setText(f"Group: {dead} dead" if dead else "Group")
         menu = self.group.menu()
         menu.clear()
+        for who, name, _ in players:
+            on = who in boosted
+            menu.addAction(("Stop boosting " if on else "Boost ") + ("me" if name == "You" else name.replace("&", "&&")),
+                           lambda who=who, on=on: self.boost.emit(who, not on))
+        menu.addSeparator()
         for who, name, gone in players:
             text = ("I am" if name == "You" else name.replace("&", "&&") + " is") + (" alive again" if gone else " dead")
             menu.addAction(text, lambda who=who, gone=gone: self.died.emit(who, not gone))
@@ -129,6 +138,8 @@ class RaidList(QWidget):
             parts = [group.child(k).checkState(0) == Qt.Checked for k in range(group.childCount())]
             group.setText(0, f"{group.data(0, Qt.UserRole + 2)}   {sum(parts)} of {len(parts)}")
         self.title.setText("" + (
+            f"Boosting {html.escape(' and '.join(self.boosted))}: {on} of {total} quests are on. Untick what you do not want to see."
+            if self.boosted and total else f"Boosting {html.escape(' and '.join(self.boosted))}: no quests on this map." if self.boosted else
             f"{on} of {total} quests are on. The {len(self.theirs)} in blue are from your group. Untick what you do not want to see."
             if self.theirs else f"{on} of your {total} quests are on. Untick the ones you are not doing now." if total else
             "You have no quests here yet. Press “Add quests” to tick the ones you have.")

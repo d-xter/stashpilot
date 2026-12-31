@@ -342,6 +342,8 @@ class Window(QMainWindow):
         self.maps.players = self.group.players
         self.maps.shared, self.maps.meeting = self.group.shared, self.group.meeting
         self.maps.mine.died.connect(self.group.set_dead)
+        self.maps.mine.boost.connect(self.group.boost)
+        self.maps.boosted = self.group.boosted
         self.group.news.connect(self.status)
         self.group.marked.connect(self.step_marked)
         self.group.changed.connect(self.group_changed)
@@ -1017,7 +1019,7 @@ class Window(QMainWindow):
 
     def group_changed(self):
         """Somebody in your group has other quests now: show that in the list beside the map."""
-        if self.cfg["view"] == "maps" and self.maps.place:
+        if self.cfg["view"] == "maps" and (self.maps.place or self.maps.boost_moved()):
             self.maps.refresh()
 
     def show_flips(self):
@@ -1067,6 +1069,9 @@ class Window(QMainWindow):
 
     def open_group_raid(self, place, quests):
         """The quests of your group on a map: opens it with only these switched on."""
+        if self.group.boosted():        # it shows only theirs by itself
+            self.go_to_maps(place)
+            return
         mode = self.maps.quests.mode
         off = self.cfg["quests_off"].get(mode, {}).get(place, [])
         new = {q.id for q in self.maps.quests.book.quests if q.id in self.maps.quests.active() and q.id not in quests

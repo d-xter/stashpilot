@@ -74,6 +74,8 @@ HELP = {
         "you found and getting out alive. Add what you did not mark, like kills, and save."], [
         "In a raid with your group everyone gets the same map: the quests that only others have are blue. Everyone presses "
         "<b>Enter raid</b> on the same map, and one raid screenshot is enough for all of you.",
+        "To help a friend, press <b>Boost</b> on the Group page, or use the Group button above the quests of a map. Steps you do for them do not change "
+        "your own quests, unless you have the same one.",
         "The route ends at an exit where you can just walk out, if there is one. A hollow exit asks something, like no backpack, an ice pick, a key or "
         "a flare. Point at it to see what. Click it to end there anyway, and what you need comes on the <b>Bring</b> list.",
         "The route finishes one area before it goes to the next, even when that is a little longer.",
@@ -97,6 +99,8 @@ HELP = {
         "One of you makes a group and sends the code to the others.",
         "The list shows who has which quest, how far everyone is and which map suits the group.",
         "One button opens a map with only the quests that you have together.",
+        "<b>Boost</b> a player, or more than one, and everyone in the group sees only their quests: in this list, on the maps and in the raid. "
+        "<b>Stop boosting</b> brings your own back.",
         "<b>Kick</b> removes a player for everyone. With the code they can join again, so make a new group to keep somebody out.",
         "“Done for everyone” on a step marks it for your friends too.",
         "In a raid you all see the same steps in the same order, also those of quests that only one of you has. Doing "

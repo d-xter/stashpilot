@@ -78,7 +78,9 @@ def check(s):
         isinstance(v, (int, float)) and abs(v) < 1e5 for v in spot) else []
     exits = s.get("exits") if isinstance(s.get("exits"), dict) else {}
     kicked = [[word(g[0], 40), when(g[1])] for g in marks(s.get("kicked"), 2)]
-    out = dict(kicked=kicked, id=word(s.get("id"), 40), name=word(s.get("name"), 20).strip() or "?", mode=word(s.get("mode"), 20),
+    boost = s.get("boost") if isinstance(s.get("boost"), list) and len(s["boost"]) == 2 else [[], 0]
+    boost = [words(boost[0])[:MOST], when(boost[1])]
+    out = dict(kicked=kicked, boost=boost, id=word(s.get("id"), 40), name=word(s.get("name"), 20).strip() or "?", mode=word(s.get("mode"), 20),
                active=words(s.get("active")), steps=words(s.get("steps")), raid=word(s.get("raid"), 40),
                off=words(s.get("off")), skip=words(s.get("skip")), start=spot,
                exits={word(name, 60): sure is True for name, sure in list(exits.items())[:20]},

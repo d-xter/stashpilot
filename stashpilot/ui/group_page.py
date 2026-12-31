@@ -57,6 +57,7 @@ class Group(QObject):
         """The group you are in, or None: {code, id, joined, members: {id: state}, sent: the others heard of you,
         gave: [[goal, done, time, ids of the dead]] steps you marked for everyone,
         kicked: {member: time} who was removed, by you or a friend,
+        boost: [[members], time] whose quests are the only ones that everyone sees, see boosting,
         dead: [[member, dead, time, start of your raid]] who you marked as dead or alive, taken: {member/goal: [time, your goal or ""]}}"""
         return self.cfg["group"]
 
@@ -114,7 +115,7 @@ class Group(QObject):
                     raid=raid["place"] if raid else "", off=[i for i in off if i in active], skip=list(raid.get("skip", [])) if raid else [],
                     start=[round(v, 1) for v in (start[0], raid.get("height") or 0, start[1])] if start else [],
                     exits=dict(raid.get("exits") or {}) if raid else {}, gave=g.get("gave", []),
-                    kicked=[[who, when] for who, when in self.kicked().items()][-20:], dead=self.marks(), since=self.raid_start(), joined=g["joined"], time=time.time())
+                    boost=g.get("boost", [[], 0]), kicked=[[who, when] for who, when in self.kicked().items()][-20:], dead=self.marks(), since=self.raid_start(), joined=g["joined"], time=time.time())
 
     @staticmethod
     def same(a, b):
@@ -199,10 +200,43 @@ class Group(QObject):
         return [m for m in self.members()[1:] if m["mode"] == raid["mode"] and m["raid"] == raid["place"]
                 and abs(m["since"] - start) < TOGETHER and not self.is_dead(m)]
 
-    def shared(self):
-        """What the others have to do in this raid. For the USEC and BEAR version of a quest it is one of the two, yours
-        if you have it. -> {goal id: names} of what is still to do, {goal ids} of what they finished"""
-        book, mates, out, did = self.quests.book, self.mates(), {}, set()
+    # ---- boosting: only the quests of some of you
+    def boosting(self):
+        """Who is boosted now, those in your game mode who did not die in this raid. -> [their states], you are in it as well"""
+        g = self.now()
+        ids = set(g.get("boost", [[]])[0]) if g else ()
+        start = self.raid_start()
+        return [m for m in self.members() if m["id"] in ids and m["mode"] == MODES[self.cfg["mode"]]
+                and not (start and self.is_dead(m, start))] if ids else []
+
+    def boosted(self):
+        """-> [(id, name)] of those who are boosted now"""
+        return [(m["id"], "you" if m["id"] == self.now()["id"] else m["name"]) for m in self.boosting()]
+
+    def boost(self, who, on=True):
+        """Boosts a player too, or stops that. who: "" stops all of it. It goes for everyone in the group."""
+        g = self.now()
+        if g:
+            ids, when = g.get("boost", [[], 0])
+            here = {m["id"] for m in self.members()}
+            ids = [i for i in ids if i != who and i in here] + [who] * on if who else []
+            g["boost"] = [ids, max(time.time(), when + 0.001)]     # also when the clock of a friend is ahead
+            self.save()
+            self.note()
+            self.news.emit(self.boost_text())
+            self.changed.emit()
+
+    def boost_text(self):
+        names = [name for _, name in self.boosted()]
+        return f"Boosting {' and '.join(names)}: the maps only show {'your' if names == ['you'] else 'their'} quests, for everyone in the group." \
+            if names else "Nobody is boosted now: the maps show your own quests again."
+
+    def shared(self, place=None):
+        """What the others have to do in this raid, or on another map when you boost somebody. For the USEC and BEAR version of
+        a quest it is one of the two, yours if you have it. place: "" for all maps
+        -> {goal id: names} of what is still to do, {goal ids} of what they finished"""
+        boosting, out, did = self.boosting(), {}, set()
+        book, mates = self.quests.book, [m for m in boosting if m["id"] != self.now()["id"]] if boosting else self.mates()
         if not book or not mates:
             return out, did
         if self.kin[0] is not book:
@@ -210,13 +244,14 @@ class Group(QObject):
             for q in book.quests:
                 by_name.setdefault((plain(q.name), len(q.goals)), []).append(q)
             self.kin = book, {q.id: (q, some) for some in by_name.values() for q in some}
-        mine, place = self.quests.active(), self.cfg["raid"]["place"]
+        mine, place = self.quests.active(), self.cfg["raid"]["place"] if place is None else place
         had = {i for m in mates for i in m["active"]}
         for m in mates:
-            off, over, skip = set(m["off"]), set(m["steps"]), set(m["skip"])
+            there = m["raid"] == place          # what they switched off is for the map of their raid
+            off, over, skip = set(m["off"]) if there else (), set(m["steps"]), set(m["skip"]) if there else ()
             for i in m["active"]:
                 q, some = self.kin[1].get(i, (None, []))
-                if not q or i in off or q.maps and place not in q.maps:
+                if not q or i in off or place and q.maps and place not in q.maps:
                     continue
                 one = min((t for t in some if t.id in mine), key=lambda t: t.id, default=None) \
                     or min((t for t in some if t.id in had), key=lambda t: t.id)
@@ -263,11 +298,11 @@ class Group(QObject):
         return [[who, dead, when] for who, dead, when, raid in self.now().get("dead", [])
                 if time.time() - when < DEAD and (not start or start == raid)]
 
-    def is_dead(self, member):
-        """The last one to say something about it is right, until this player begins another raid."""
+    def is_dead(self, member, after=0):
+        """The last one to say something about it is right, until this player begins another raid. after: only what was said since"""
         said = [mark for m in self.others() for mark in m.get("dead", [])] + self.marks()
         said = [(when, dead) for who, dead, when in said
-                if who == member["id"] and time.time() - when < DEAD and when > member.get("since", 0)]
+                if who == member["id"] and time.time() - when < DEAD and when > max(member.get("since", 0), after)]
         return bool(said) and max(said)[1]
 
     def set_dead(self, who, dead):
@@ -356,6 +391,8 @@ class Group(QObject):
                 gone = g["members"].pop(who, None)
                 if gone:
                     self.news.emit(f"{gone['name']} was removed from the group by {state['name']}")
+        boost = state["boost"][1] > g.get("boost", [[], 0])[1] and state["boost"]
+        was = self.boosted()
         old, before = g["members"].get(state["id"]), {who: dead for who, _, dead in self.players()}
         if old and old["time"] >= state["time"]:
             return
@@ -365,6 +402,10 @@ class Group(QObject):
             del g["members"][state["id"]]
         else:
             g["members"][state["id"]] = state
+        if boost:                           # the last one to choose is right, and it is passed on
+            g["boost"] = boost
+            if self.boosted() != was:
+                self.news.emit(self.boost_text())
         self.save()
         self.take()
         for who, name, dead in self.players():
@@ -495,6 +536,16 @@ class GroupPage(QWidget):
         self.trouble.hide()
         self.players = QHBoxLayout()
         self.players.setSpacing(8)
+        self.boosts = look(QFrame(), "chosen")
+        self.boost_note = QLabel(wordWrap=True, textFormat=Qt.RichText)
+        stop = Button("Stop boosting")
+        stop.setToolTip("For everyone in the group")
+        stop.clicked.connect(lambda: self.group.boost(""))
+        line = QHBoxLayout(self.boosts)
+        line.setContentsMargins(12, 6, 8, 6)
+        line.addWidget(self.boost_note, 1)
+        line.addWidget(stop)
+        self.boosts.hide()
         self.best = QLabel(wordWrap=True, textFormat=Qt.RichText)
         self.best.linkActivated.connect(self.place_clicked)
         self.places = QComboBox()
@@ -529,6 +580,7 @@ class GroupPage(QWidget):
         box.addLayout(top)
         box.addWidget(self.trouble)
         box.addLayout(self.players)
+        box.addWidget(self.boosts)
         box.addWidget(self.best)
         box.addLayout(bar)
         box.addWidget(self.tree, 1)
@@ -585,6 +637,10 @@ class GroupPage(QWidget):
             if old:
                 old.deleteLater()
         people = self.group.members()
+        boosted, chosen = {i for i, _ in self.group.boosted()}, g.get("boost", [[]])[0]
+        self.boosts.setVisible(bool(boosted))
+        self.boost_note.setText(f"<b>{html.escape(self.group.boost_text().split(':')[0])}</b>: the list below and the maps only show "
+                                f"{'your' if boosted == {g['id']} else 'their'} quests. This goes for everyone in the group.")
         modes = {v: k for k, v in MODES.items()}
         for n, m in enumerate(people):
             dead = self.group.is_dead(m)
@@ -610,6 +666,14 @@ class GroupPage(QWidget):
             mark.clicked.connect(lambda _=False, who=m["id"], dead=dead: self.group.set_dead(who, not dead))
             side = QVBoxLayout()
             side.setSpacing(4)
+            if len(people) > 1:
+                lift = Button("Boosted" if m["id"] in chosen else "Boost", checkable=True, checked=m["id"] in chosen)
+                lift.setToolTip("Stop boosting this player" if m["id"] in chosen else
+                                "Everyone in the group sees only the quests of the players that you boost.\nYou can boost more than one.")
+                lift.setEnabled(m["id"] in chosen or m["mode"] == people[0]["mode"])
+                look(deck(lift, "up", 14, dark=m["id"] in chosen), "part")
+                lift.clicked.connect(lambda on, who=m["id"]: self.group.boost(who, on))
+                side.addWidget(lift)
             side.addWidget(mark)
             if n:
                 kick = Button("Kick")
@@ -628,7 +692,8 @@ class GroupPage(QWidget):
     def rows(self):
         """-> [(quest, [None or (steps done, steps) for each player])] for the players in your game mode"""
         people = [m for m in self.group.members() if m["mode"] == self.quests.mode]
-        people = [m for n, m in enumerate(people) if n == 0 or not self.group.is_dead(m)]
+        boosted = {i for i, _ in self.group.boosted()}
+        people = [m for n, m in enumerate(people) if n == 0 or m["id"] in boosted or not self.group.is_dead(m)]
         same = {}               # USEC and BEAR have their own version of some quests
         for q in self.quests.book.quests:
             same.setdefault(plain(q.name), []).append(q)
@@ -648,16 +713,19 @@ class GroupPage(QWidget):
             self.best.setText("Loading quests…")
             return
         people, rows = self.rows()
+        boosted = {i for i, _ in self.group.boosted()}
+        if boosted:                         # only what they have
+            rows = [(q, has) for q, has in rows if any(h and m["id"] in boosted for h, m in zip(has, people))]
         together = {}
         for q, has in rows:
-            if sum(map(bool, has)) > 1:
+            if boosted or sum(map(bool, has)) > 1:
                 for place in q.maps:
                     together.setdefault(place, []).append(sum(map(bool, has)))
         top = sorted(together.items(), key=lambda t: (-sum(t[1]), t[0]))
         shared = sum(sum(map(bool, has)) > 1 for _, has in rows)
         self.best.setText(
-            f"<span style='font-size:17px'><b>{shared} quest{'s' * (shared != 1)} together</b></span>" + (
-                " &nbsp; Best maps for the group: " + ", ".join(
+            f"<span style='font-size:17px'><b>{f'{len(rows)} quest' + 's' * (len(rows) != 1) + ' to boost' if boosted else f'{shared} quest' + 's' * (shared != 1) + ' together'}</b></span>" + (
+                f" &nbsp; Best maps for {'this' if boosted else 'the group'}: " + ", ".join(
                     f"<a style='color:#5eb3ff' href='{html.escape(p)}'>{html.escape(p)}</a> ({len(n)})" for p, n in top[:4])
                 if top else "") if len(people) > 1 else
             "<span style='font-size:17px'><b>Nobody else here yet</b></span> &nbsp; Send the group code to your friends."
@@ -682,7 +750,8 @@ class GroupPage(QWidget):
             head.setSectionResizeMode(col, QHeaderView.Stretch if col in (0, 3) else QHeaderView.Interactive)
         for col, width in ((1, 80), (2, 110), *((n, 120) for n in range(4, t.columnCount()))):
             t.setColumnWidth(col, width)
-        only = self.shared.isChecked() and len(people) > 1
+        self.shared.setVisible(not boosted)
+        only = self.shared.isChecked() and len(people) > 1 and not boosted
         items, self.listed = [], []
         for q, has in sorted(rows, key=lambda r: (-sum(map(bool, r[1])), r[0].name)):
             n = sum(map(bool, has))
@@ -702,11 +771,11 @@ class GroupPage(QWidget):
                 if h:
                     item.setToolTip(col, f"{h[0]} of {h[1]} steps finished")
             items.append(item)
-            if has[0]:
+            if has[0] or boosted:
                 self.listed.append(q.id)
         n = len(self.listed)
         self.plan.setText("Choose a map to plan" if chosen == ANY else f"Plan {'this quest' if n == 1 else f'these {n} quests'} "
-                          f"on {chosen}" if n else "No quests of yours to plan")
+                          f"on {chosen}" if n else "No quests to plan" if boosted else "No quests of yours to plan")
         self.plan.setEnabled(chosen != ANY and n > 0)
         t.addTopLevelItems(items)
         t.verticalScrollBar().setValue(at)

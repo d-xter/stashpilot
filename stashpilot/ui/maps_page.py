@@ -351,6 +351,8 @@ class MapsPage(QWidget):
         self.lootbook, self.loading, self.looted, self.ranking, self.routed = None, None, set(), 0, False
         self.shared = lambda: ({}, set())   # what the others in your raid have to do and did, see Group.shared
         self.meeting = lambda start: (start, {}, "")        # one start for everyone, see Group.meeting
+        self.boosted = lambda: []           # [(id, name)] of those whose quests are the only ones to show, see Group.boosting
+        self.helped, self.aside = None, {}  # who that was at the last look | see team
         self.made = None                    # what the plan of this raid was made of
         self.give = lambda goal, on: None   # marks a step for the whole group, or takes that back
         self.trip = None                # (map, map you go on to by transit), also while you look at the second one
@@ -360,6 +362,15 @@ class MapsPage(QWidget):
         self.card = StepCard(self.view)
         self.quests = QuestPanel(cfg, save)
         self.mine = RaidList()
+        self.boosts, self.boost_note, self.no_boost = look(QFrame(), "chosen"), QLabel(textFormat=Qt.RichText), Button("Stop boosting")
+        self.boost_note.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.no_boost.setToolTip("For everyone in the group")
+        self.no_boost.clicked.connect(lambda: self.mine.boost.emit("", False))
+        line = QHBoxLayout(self.boosts)
+        line.setContentsMargins(12, 5, 8, 5)
+        line.addWidget(self.boost_note, 1)
+        line.addWidget(self.no_boost)
+        self.boosts.hide()
         self.loot = LootPanel(cfg, save)
         self.loot.needed = lambda: self.needed()
         self.text = PlanPanel()
@@ -467,6 +478,7 @@ class MapsPage(QWidget):
         box = QVBoxLayout(self)
         box.setContentsMargins(0, 0, 0, 0)
         box.addLayout(top)
+        box.addWidget(self.boosts)
         box.addWidget(self.bar)
         box.addLayout(body, 1)
         self.back.clicked.connect(lambda: self.open(None))
@@ -514,6 +526,8 @@ class MapsPage(QWidget):
         self.load_loot()
         if first and now and now["mode"] == mode:       # the app was closed during a raid
             self.open(now["place"])
+        elif self.boost_moved():
+            self.refresh()
         elif self.place:            # what the last screenshot holds may have changed
             self.later.start()
         self.show_clock()
@@ -524,7 +538,7 @@ class MapsPage(QWidget):
         return self.cfg["loot_route"] and self.loot.any()
 
     def with_quests(self):
-        return not (self.routing() and self.cfg["loot_only"])
+        return bool(self.boosted()) or not (self.routing() and self.cfg["loot_only"])
 
     def wants_loot(self):
         """Whether the loot has to be known: something is on, or you look at the list"""
@@ -645,11 +659,15 @@ class MapsPage(QWidget):
                               if self.in_raid_here() and not (self.start and self.exits) else
                               "")
                           if opened else "<b>Pick a map</b> to see your route"
-                          if self.quests.active() or self.looks.isChecked() else
+                          if self.quests.active() or self.boosted() or self.looks.isChecked() else
                           "Press <b>Sync quests</b> to get your quests from the game, then pick a map")
         for b in (self.toggle, self.looks):
             b.setVisible(not opened)
         self.show_trip()
+        names = [name for _, name in self.boosted()]
+        self.boosts.setVisible(bool(names))
+        self.boost_note.setText(f"<b>Boosting {html.escape(' and '.join(names))}</b>: you see only {'your' if names == ['you'] else 'their'} quests, "
+                                "and so does everyone in the group.")
         self.parts.buttons["quests"].setVisible(self.with_quests())
         if not self.parts.buttons[self.parts.now()].isVisibleTo(self.parts):
             self.parts.choose("route")
@@ -717,14 +735,14 @@ class MapsPage(QWidget):
             return
         menu.addSeparator()
         menu.addAction("Go on to another map in the same raid:").setEnabled(False)
-        mine = self.quests.active()
+        mine = self.own() | self.boost_quests()
         asked = {}
         for q, to, _ in book.ways(self.place, mine, self.finished()):
             asked.setdefault(to, []).append(q.name)
         count = {to: sum(q.id in mine and to in q.maps for q in book.quests) for to in book.transits(self.place)}
         read = [n for n in self.exits or {} if n.startswith("Transit to ")]
         for to in sorted(count, key=lambda t: (t not in asked, -count[t])):
-            text = f"{to}:  {count[to]} of your quests"
+            text = f"{to}:  {count[to]} of {'their' if self.helping() else 'your'} quests"
             if to in asked:
                 text += ",  needed for " + " and ".join(dict.fromkeys(asked[to]))
             if read and "Transit to " + to not in read:
@@ -820,7 +838,7 @@ class MapsPage(QWidget):
 
     def shown(self):
         """Your quests for the opened map, and for the one after it"""
-        mine, to = self.quests.active(), self.target()
+        mine, to = self.own(), self.target()
         return [q for q in self.quests.book.quests if q.id in mine and (
             not q.maps or self.place in q.maps or to in q.maps)] if self.quests.book else []
 
@@ -830,7 +848,7 @@ class MapsPage(QWidget):
             trip = r["place"], r["to"]
         self.trip, self.kept = trip, None
         self.place, self.start, self.end, self.plan, self.stop = place, None, None, None, 0
-        self.spawn_y, self.exits, self.fresh, self.made = 0, None, False, None
+        self.spawn_y, self.exits, self.fresh, self.made, self.aside = 0, None, False, None, {}
         if self.in_raid_here():     # what a screenshot told earlier in this raid
             r = self.now()
             self.start, self.spawn_y, self.exits = r.get("start"), r.get("height", 0), r.get("exits")
@@ -842,7 +860,7 @@ class MapsPage(QWidget):
         self.card.hide()
         self.adding.setChecked(False)
         self.show_part("quests" if place and not self.routing() and self.quests.book and not any(
-            place in q.maps or not q.maps for q in self.quests.book.quests if q.id in self.quests.active()) else "route")
+            place in q.maps or not q.maps for q in self.quests.book.quests if q.id in self.own() | self.boost_quests()) else "route")
         self.quests.show_place(place)
         if place:
             self.view.open(place.lower().replace(" ", "-"))
@@ -907,18 +925,47 @@ class MapsPage(QWidget):
         self.save()
         self.later.start()
 
+    # ---- boosting somebody in the group: only their quests
+    def helping(self):
+        """Whether only others are boosted: your own quests are out of sight then"""
+        return bool(who := self.boosted()) and all(name != "you" for _, name in who)
+
+    def own(self):
+        """Your quests that count for the maps now"""
+        return set() if self.helping() else self.quests.active()
+
+    def boost_quests(self):
+        """The quests of all who are boosted, on any map. -> {quest ids}"""
+        now = self.shared("")[0] if self.boosted() and self.quests.book else {}
+        return {q.id for q in self.quests.book.quests if any(g.id in now for g in q.goals)} if now else set()
+
+    def boost_moved(self):
+        """Whether somebody else is boosted than at the last look"""
+        return self.helped is not None and self.helped != {i for i, _ in self.boosted()}
+
+    def team(self):
+        """What you keep about the steps of others on this map: in a raid it stays with the raid. None if there are none"""
+        if self.in_raid_here():
+            return self.now()
+        if not self.boosted() or not self.place:
+            return None
+        for key in ("done", "path", "mine", "hide"):
+            self.aside.setdefault(key, [])
+        return self.aside
+
     # ---- the same raid for everyone in the group
     def theirs(self):
         """Steps on your map that only others need, those they did meanwhile too. -> {goal id: names}"""
-        if not self.in_raid_here():
+        r = self.team()
+        if r is None:
             return {}
-        now, _ = self.shared()
-        return {g: now.get(g) or ["your group"] for g in self.now().get("theirs", {})}
+        now, _ = self.shared(self.place)
+        return {g: now.get(g) or ["your group"] for g in r.get("theirs", {})}
 
     def their_quests(self):
         """The quests of the others in your raid. -> {quest id: names}, also those you have too"""
         book, out = self.quests.book, {}
-        now = self.shared()[0] if self.in_raid_here() and book and self.with_quests() else {}
+        now = self.shared(self.place)[0] if self.team() is not None and book and self.with_quests() else {}
         for q in book.quests if now else ():
             names = [n for g in q.goals for n in now.get(g.id, ())]
             if names:
@@ -928,7 +975,12 @@ class MapsPage(QWidget):
     def quests_ticked(self, ids):
         """ids: what is unticked in the list. A quest of the others is only hidden for you, and what you switched off
         before the raid stays off for you while they do it."""
-        theirs, r, off = self.their_quests(), self.now(), set(ids)
+        theirs, r, off = self.their_quests(), self.team(), set(ids)
+        if self.helping():              # what you switched off for yourself stays as it is
+            r["hide"] = [i for i in ids if i in theirs]
+            self.save()
+            self.later.start()
+            return
         if theirs:
             before = set(r.get("hide", []))
             r["hide"] = [i for i in ids if i in theirs]
@@ -972,12 +1024,18 @@ class MapsPage(QWidget):
 
     def refresh(self):
         """Your quests changed: new numbers on the cards, new lists, new plan."""
+        if self.boost_moved():
+            r = self.team() or {}       # begin again with what others need, but keep what was done for them
+            kept = {*r.get("mine", []), *r.get("done", [])}
+            r["theirs"], r["hide"] = {g: only for g, only in r.get("theirs", {}).items() if g in kept}, []
+            self.fresh = self.fresh or not self.in_raid_here()
+        self.helped = {i for i, _ in self.boosted()}
         self.show_undo()
         self.load_loot()
         self.arrange()
         if not self.place:
             self.rank()
-        book, mine = self.quests.book, self.quests.active()
+        book, mine = self.quests.book, self.own() | self.boost_quests()
         for name, card in self.grid.cards.items():
             quests = [q for q in book.quests if name in q.maps] if book else None
             card.mark(quests and len(quests), sum(q.id in mine for q in quests or []))
@@ -989,11 +1047,12 @@ class MapsPage(QWidget):
                 off = off - later | set(self.off(to)) & later
             theirs = self.their_quests()
             mine = {q.id for q in self.shown()}
-            off = off - theirs.keys() | set(self.now().get("hide", [])) & theirs.keys() if theirs else off
+            off = off - theirs.keys() | set(self.team().get("hide", [])) & theirs.keys() if theirs else off
             self.mine.fill(self.place, [q for q in book.quests if q.id in mine or q.id in theirs] if book else [], off, to or "",
-                           self.friends, {i: names for i, names in theirs.items() if i not in mine}, self.special())
+                           self.friends, {i: names for i, names in theirs.items() if i not in mine}, self.special(),
+                           [name for _, name in self.boosted()])
             self.meet()
-            self.mine.set_players(self.players())
+            self.mine.set_players(self.players(), self.helped)
             self.later.start()
 
     # ---- plan
@@ -1161,9 +1220,9 @@ class MapsPage(QWidget):
 
     def finished(self):
         """Steps that are done. In a raid also those that somebody else needed, when you or they did them."""
-        done = set(self.quests.saved("quests_steps")) | self.looted
-        if self.in_raid_here():
-            r, (now, _) = self.now(), self.shared()
+        done, r = set(self.quests.saved("quests_steps")) | self.looted, self.team()
+        if r is not None:
+            now, _ = self.shared(self.place)
             theirs = r.get("theirs", {})
             done = done - theirs.keys() | set(r.get("mine", [])) | {g for g in theirs if g not in now}
         return done
@@ -1175,12 +1234,15 @@ class MapsPage(QWidget):
         place, end, have = self.place, self.end, self.exits
         self.routed = self.routing()
         transits, to = self.transits.isChecked(), self.target()
-        mine, finished = self.quests.active() - set(self.off()), self.finished()
+        mine, finished = self.own() - set(self.off()), self.finished()
         if to:
-            end, there, known = "Transit to " + to, self.quests.active() - set(self.off(to)), set(finished)
+            end, there, known = "Transit to " + to, self.own() - set(self.off(to)), set(finished)
+            if self.boosted():
+                there = self.add_boosted(to, there, known)
         r, path, extra, skip = self.now() if self.in_raid_here() else None, [], set(), set()
         if r:       # steps done in this raid stay on the map, in the order you did them. The route goes on from the last one
             path, skip = [p for p in r.get("path", []) if p[0] in r["done"]], set(r.get("skip", []))
+        if self.team() is not None:
             extra = self.add_theirs(mine, finished)
         own = mine, (finished - set(r["done"]) if r else set(finished)) | skip     # what to bring is only for your own quests
         finished = finished | skip | self.not_theirs(mine | extra, mine)
@@ -1189,6 +1251,7 @@ class MapsPage(QWidget):
             aim, minutes = self.loot.goal(), self.cfg["loot_extra"]
         if not self.with_quests():
             mine, extra = set(), set()
+        helping = self.helping()            # then what to bring is for them
         gone = skip | self.looted if r else skip        # loot that is not there any more
         pace = self.cfg["guide_pace"]
         # the height is only known from a screenshot: 0 is close enough for a route
@@ -1214,7 +1277,7 @@ class MapsPage(QWidget):
             try:
                 here = tuple(path[-1][1]) if path else start
                 plan = book.plan(place, mine | extra, finished, here, end, have, transits)
-                if extra:
+                if extra and not helping:
                     bring = book.plan(place, *own, route=False)
                     plan.bring, plan.needs, plan.hand_in, plan.wants = bring.bring, bring.needs, bring.hand_in, bring.wants
                 if to:
@@ -1242,7 +1305,7 @@ class MapsPage(QWidget):
     def add_theirs(self, mine, finished):
         """Remembers what the others in your raid need and you do not. Changes finished to fit. -> ids of their quests
         mine: the quests that you do in this raid"""
-        r, book, (now, did) = self.now(), self.quests.book, self.shared()
+        r, book, (now, did) = self.team(), self.quests.book, self.shared(self.place)
         theirs, hide, over, out = r.setdefault("theirs", {}), set(r.get("hide", [])), set(r.get("mine", [])), set()
         saved = set(self.quests.saved("quests_steps"))
         for g in [g for g in theirs if g not in now and g not in did and g not in over]:
@@ -1259,13 +1322,28 @@ class MapsPage(QWidget):
                         finished.difference_update([g.id] if g.id in now and g.id not in over else [])
         return out
 
+    def add_boosted(self, place, mine, finished):
+        """The quests of those who are boosted on the map after the transit. Changes finished to fit. -> mine with these"""
+        now, hide, out = self.shared(place)[0], set((self.team() or {}).get("hide", [])), set(mine)
+        for q in self.quests.book.quests:
+            some = {g.id for g in q.goals if g.id in now}
+            if some and q.id not in hide:
+                finished -= some
+                if q.id not in mine:
+                    finished |= {g.id for g in q.goals} - some
+                out.add(q.id)
+        return out
+
     def not_theirs(self, quests, mine):
         """The steps of the others' quests that nobody has to do, so that they are not on the map"""
-        theirs = self.now().get("theirs", {}) if self.in_raid_here() else {}
+        theirs = (self.team() or {}).get("theirs", {})
         return {g.id for q in self.quests.book.quests if q.id in quests and q.id not in mine for g in q.goals if g.id not in theirs}
 
     def show_text(self, error=""):
-        self.text.show_plan(self.plan, self.owned(), self.start is not None, error, self.exits_text() + self.loot_text(),
+        names = [name for _, name in self.boosted()]
+        nothing = f"<p style='margin:3px 0'>{html.escape(' and '.join(names))} {'have' if len(names) > 1 or names == ['you'] else 'has'} nothing " \
+                  "to do on this map now.</p>" if names and self.plan and not (self.plan.stops or self.plan.anywhere) else ""
+        self.text.show_plan(self.plan, self.owned(), self.start is not None, error, nothing + self.exits_text() + self.loot_text(),
                             self.later_text() + self.skipped_text(), theirs=self.theirs(), skip=self.in_raid_here())
         self.count_parts()
 
@@ -1330,8 +1408,8 @@ class MapsPage(QWidget):
     def step_done(self, goal, on):
         if not on and self.for_all(goal):
             self.give(goal, False)      # it was not done after all, for nobody
-        r = self.now() if self.in_raid_here() else None
-        if r:                           # where you did it, for a route that goes on from there
+        r = self.team()
+        if r is not None:               # where you did it, for a route that goes on from there
             at = next(((s, t) for s in self.plan.stops for t in s.tasks if t[3] == goal), None) if on and self.plan else None
             r["path"] = [p for p in r.get("path", []) if p[0] != goal] + ([[goal, list(at[0].spot), *at[1][:3]]] if at else [])
             r["mine"] = [g for g in r.get("mine", []) if g != goal] + [goal] * on
@@ -1345,7 +1423,7 @@ class MapsPage(QWidget):
             QTimer.singleShot(0, self.draw)
             return
         saved = self.quests.saved("quests_steps")
-        lists = [saved, r["done"]] if r else [saved]
+        lists = [saved, r["done"]] if r is not None else [saved]
         if r and r.get("theirs", {}).get(goal):     # a step of somebody else: nothing for your own quests
             lists = [r["done"]]
         for l in lists:
@@ -1455,6 +1533,9 @@ class MapsPage(QWidget):
         off = {leg: set(self.cfg["quests_off"].get(r["mode"], {}).get(leg, [])) for leg in legs}
         yours = [q for q in book.quests if q.id in mine]
         here = [q for q in yours if any(q.id not in off[leg] and (leg in q.maps or not q.maps) for leg in legs)]
+        if self.helping():              # you went for their quests: of your own only those that are the same
+            seen = {g for part in (*r.get("been", []), r) for g in part.get("theirs") or {}}
+            here = [q for q in yours if any(g.id in seen for g in q.goals)]
         done, steps = self.quests.saved("quests_done"), set(self.quests.saved("quests_steps"))
         before = set(r["had"]) if "had" in r else steps - set(r.get("mine", []))     # a raid from before an update has no "had"
         ids = {i for leg in legs if leg in book.places for i in book.places[leg].ids}

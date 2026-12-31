@@ -35,7 +35,7 @@ The home screen has three sections: Stash, Map and Build. Paste a stash screensh
   getting out alive are ticked for you. Say that you died, and the quest items you found are open again
 - **Quest Guide**: plans your next raids, ranks your quests and lists the items and keys to get
 - **Group**: up to five players see which quests they have together, how far everyone is and which maps suit
-  the group. One makes a group and sends the code to the others. There is no account and no server to run:
+  the group. Boost one or more of them to see only their quests. One makes a group and sends the code to the others. There is no account and no server to run:
   your name, quests, game mode and the map, spawn and extracts of your raid go through the public relay [ntfy.sh](https://ntfy.sh), encrypted
   with the group code. Anyone with the code can read them, so only give it to people you play with.
   “Done for everyone” on a step of the map also marks it for the friends who have that quest.
