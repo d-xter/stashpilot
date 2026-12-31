@@ -25,14 +25,14 @@ SECTIONS = {
         "flea": ("Sell on flea", "What earns more there"),
         "ammo": ("Ammo", "Which rounds to keep"),
         "keys": ("Keys", "What each key opens"),
-        "flips": ("Flea deals", "Buy cheap, sell to a trader")}, middle=0.33),
+        "flips": ("Flea deals", "Buy cheap, sell to a trader")}, middle=0.5),
     "quests": Section("Map", "Plan your raids around your quests or loot", {
         "maps": ("Maps", "Your route, and all loot"),
         "guide": ("Quest Guide", "What to do next"),
         "group": ("Group", "Quests you share with friends")}),
     "build": Section("Build", "See what your guns and hideout still need", {
         "guns": ("Gun builder", "Best builds, quest guns"),
-        "hideout": ("Hideout", "What you still need")}),
+        "hideout": ("Hideout", "What you still need")}, middle=0.68),
 }
 VIEWS = {view: name for s in SECTIONS.values() for view, (name, _) in s.tools.items()}
 
