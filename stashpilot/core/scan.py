@@ -11,7 +11,7 @@ from rapidfuzz import fuzz
 from rapidfuzz.distance import Levenshtein
 
 from . import needs, vision
-from .keys import KeyGuide, KeyInfo
+from .keys import KeyGuide, KeyInfo, short_maps
 from .prices import CACHE, MODES, Item, Market, fetch, save_atomic
 
 ICONS = CACHE / "icons"
@@ -33,6 +33,7 @@ class Result:
     guess: Item | None = None   # best match, even when it was not good enough
     attached: bool = False      # something is attached to it, which the price leaves out
     use: needs.Use | None = None    # what your hideout or a quest needs it for
+    where: set = field(default_factory=set)     # keys view: the maps it is for, of all keys that it could be
     quests: list = field(default_factory=list)  # keys view: [(quest, "done", "mine", "new" or None if not known)]
 
     @property
@@ -452,7 +453,7 @@ class Scanner:
         found = [r.item.is_key for r in results if r.item]
         mostly_keys = sum(found) * 2 > len(found)       # then an unreadable slot is likely a key
         for r in results:
-            i, r.net, r.warn, r.key, r.quests = r.item, None, "", None, []
+            i, r.net, r.warn, r.key, r.quests, r.where = r.item, None, "", None, [], set()
             if i is None:
                 r.verdict = "unknown" if r.guess and r.guess.is_key or \
                     mostly_keys and (r.slot.w, r.slot.h) == (1, 1) else "ignored"
@@ -463,6 +464,7 @@ class Scanner:
                 continue
             r.verdict, r.key = "key", guide.info[i.id]
             options = [a for a in [i, *r.alts] if a.id in guide.info]
+            r.where = {m for a in options for m in guide.info[a.id].maps}
             if len({(guide.info[a.id].map_text, guide.info[a.id].use) for a in options}) > 1:
                 r.verdict = "unknown"
                 r.note = "looks the same as others, could be: " + "; ".join(
@@ -568,16 +570,16 @@ def quest_tag(d, r, x, y, w):
         d.text((x + 6, y + 4), text, font=font, fill=(0, 0, 0, 255))
 
 
-def draw(img, results, view="trader"):
+def draw(img, results, view="trader", maps=()):
     """view: which items to mark, the ones to sell to a 'trader' or on the 'flea'.
-    'ammo' marks both what to sell and what to keep."""
+    'ammo' marks both what to sell and what to keep. maps: only mark the keys for these"""
     shown = {"trader", "keep"} if view == "ammo" else {"key"} if view == "keys" else {view}
     pic = Image.fromarray(cv2.cvtColor(img, cv2.COLOR_BGR2RGB)).convert("RGBA")
     over = Image.new("RGBA", pic.size)
     d = ImageDraw.Draw(over)
     for r in results:
         x, y, w, h = r.slot.rect()
-        if r.verdict not in shown and r.verdict not in COLORS and r.verdict not in NEEDED:
+        if r.verdict not in shown and r.verdict not in COLORS and r.verdict not in NEEDED or maps and not r.where & set(maps):
             d.rectangle((x + 1, y + 1, x + w - 1, y + h - 1), fill=(0, 0, 0, 120))
             if view in ("trader", "flea"):
                 quest_tag(d, r, x, y, w)
@@ -599,7 +601,7 @@ def draw(img, results, view="trader"):
         elif r.verdict == "trader":
             lines = [r.item.trader, short_price(r.value)]
         elif r.verdict == "key":
-            lines = [r.key.map_short, r.key_label]
+            lines = [r.key.map_short if not maps else short_maps([m for m in r.key.maps if m in maps]), r.key_label]
         elif r.verdict == "keep":
             lines = ["Keep", f"{r.item.total_damage} / {r.item.pen}"]
         elif r.verdict == "flea":

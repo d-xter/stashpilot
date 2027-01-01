@@ -28,10 +28,10 @@ from .help import HelpButton, HelpPanel
 from .hideout_page import HideoutPage
 from .guns_page import GunsPage
 from .home_page import SECTIONS, VIEWS, HomePage, section_of
-from ..core.keys import KeyGuide
+from ..core.keys import KeyGuide, short_maps
 from ..core.loot import BEST
 from .maps_page import MapsPage
-from .motion import Button, Shy, Slide, Switch, confirm, enliven, popover, veil
+from .motion import Button, Flow, Shy, Slide, Switch, confirm, enliven, popover, veil
 from .notice import Notice, Profile
 from .quest_sync import SyncButton
 from .tour import Step, Tour
@@ -40,7 +40,7 @@ from ..core.prices import MODES, TTL, Market, age, downloaded
 
 SETTINGS = ROOT / "settings.json"
 DEFAULTS = {"mode": "PvP", "edition": "Standard", "threshold": 10000, "level": 79, "skip_wishlist": True, "dogtags": True, "view": "home", "last": {},
-            "keep": [], "ammo_damage": 0, "ammo_pen": 40, "ammo_both": True, "ammo_flesh": False,
+            "keep": [], "keys_maps": [], "ammo_damage": 0, "ammo_pen": 40, "ammo_both": True, "ammo_flesh": False,
             "quests_list": False, "quests_show": "open",
             "quests_active": {}, "quests_steps": {}, "map_ticks": {}, "quests_done": {}, "quests_off": {}, "raid": None, "shots_folder": "", "use_transits": False,
             "quests_synced": {}, "logs_folder": "",
@@ -265,6 +265,10 @@ class Window(QMainWindow):
                               "even if it does not reach the sliders")
         sliders.addWidget(self.flesh)
         left.addWidget(self.ammo_bar)
+        self.key_bar, self.key_maps = QWidget(), {}     # {map: its button}, "" for all of them
+        Flow(self.key_bar)
+        self.key_bar.hide()
+        left.addWidget(self.key_bar)
         left.addWidget(self.view, 1)
         zoom = QHBoxLayout()
         for text, fn in (("Fit", self.view.fit),
@@ -742,6 +746,7 @@ class Window(QMainWindow):
         self.job += 1
         self.img, self.results, self.pic, self.rows = img, None, None, []
         self.table.setRowCount(0)
+        self.key_bar.hide()
         self.total.clear()
         rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
         self.view.show_image(QPixmap.fromImage(QImage(
@@ -867,6 +872,7 @@ class Window(QMainWindow):
         self.table.clearSelection()
         ammo = c["view"] == "ammo"
         self.ammo_bar.setVisible(ammo)
+        self.key_bar.setVisible(c["view"] == "keys" and bool(self.key_maps) and self.results is not None)
         if c["view"] != self.columns:
             self.table.setRowCount(0)
             self.set_columns(c["view"])
@@ -984,7 +990,7 @@ class Window(QMainWindow):
                             if self.scanner.market.rate != 1 else ""))
 
     def show_marked(self):
-        self.pic = scan.draw(self.img, self.results, self.cfg["view"])
+        self.pic = scan.draw(self.img, self.results, self.cfg["view"], self.cfg["keys_maps"] if self.cfg["view"] == "keys" else ())
         q = QImage(self.pic.tobytes(), self.pic.width, self.pic.height, self.pic.width * 3,
                    QImage.Format_RGB888)
         self.view.show_image(QPixmap.fromImage(q))
@@ -1134,6 +1140,33 @@ class Window(QMainWindow):
             self.view.panel.hide()
             self.refresh()
 
+    def pick_map(self, name):
+        """Only marks the keys for this map too, or not any more. name: "" for all maps"""
+        old = self.cfg["keys_maps"]
+        self.cfg["keys_maps"] = [m for m in old if m != name] + [name] * (name not in old) if name else []
+        self.refresh()
+
+    def show_key_maps(self, count):
+        """The buttons above your keys. count: {map: how many keys}"""
+        chosen = self.cfg["keys_maps"]
+        names = ["", *sorted({*count, *chosen}, key=lambda m: (-count.get(m, 0), m))]
+        if names != list(self.key_maps):
+            for b in self.key_maps.values():
+                self.key_bar.layout().removeWidget(b)
+                b.hide()
+                b.deleteLater()
+            self.key_maps = {}
+            for name in names:
+                b = self.key_maps[name] = Button(checkable=True)
+                b.setToolTip(f"Only mark the keys for {name}. You can choose more than one map." if name else "Mark the keys for every map")
+                b.clicked.connect(lambda _=False, name=name: self.pick_map(name))
+                self.key_bar.layout().addWidget(b)
+        for name, b in self.key_maps.items():
+            b.setText(f"{short_maps([name])}  {count.get(name, 0)}" if name else "All maps")
+            b.setChecked(name in chosen if name else not chosen)
+        self.key_bar.show()
+        self.key_bar.updateGeometry()
+
     def show_keys(self):
         if self.guide is None or self.guide.mode != self.scanner.market.mode:
             if not self.guide_busy:
@@ -1144,9 +1177,10 @@ class Window(QMainWindow):
         self.maps.quests.load(self.guide.mode)
         self.scanner.judge_keys(self.results, self.guide, self.maps.quests.standing_of)
         self.show_marked()
+        chosen = set(self.cfg["keys_maps"])
         groups = {}             # the same key twice shares a row
         for r in self.results:
-            if r.verdict != "ignored":
+            if r.verdict != "ignored" and (not chosen or r.where & chosen):
                 groups.setdefault((r.item.id, r.verdict) if r.item else id(r), []).append(r)
         # unclear ones last, the rest by map and then by use
         groups = sorted(groups.values(), key=lambda g: (
@@ -1158,13 +1192,22 @@ class Window(QMainWindow):
             if r.verdict == "key":
                 for m in r.key.maps or [r.key.map_text]:
                     maps.setdefault(m, []).append(r.key_use)
+            elif r.verdict == "unknown":
+                for m in r.where:
+                    maps.setdefault(m, []).append("check")
         maps.pop("None", None)
+        self.show_key_maps({m: len(u) for m, u in maps.items() if m != "Unknown"})
+        lost = sum(r.verdict == "unknown" and not r.where for r in self.results)
+        if chosen:
+            maps = {m: maps.get(m, []) for m in chosen}
         self.total.setText("<b>Keys per map</b><table cellspacing=3>" + "".join(
             f"<tr><td><b>{m}</b></td><td>&nbsp;{len(u)} key{'s' * (len(u) != 1)}: "
             f"{sum(x in ('loot', 'both') for x in u)} for loot, "
             f"{sum(x in ('quest', 'both') for x in u)} for quests"
+            + (f", {u.count('check')} to check yourself" if "check" in u else "")
             + (f", <b>{u.count('done')} not needed any more</b>" if "done" in u else "") + "</td></tr>"
-            for m, u in sorted(maps.items(), key=lambda kv: -len(kv[1]))) + "</table>")
+            for m, u in sorted(maps.items(), key=lambda kv: (-len(kv[1]), kv[0]))) + "</table>"
+            + (f"{lost} key{'s' * (lost != 1)} could not be read, so {'they' if lost > 1 else 'it'} may be for any map." if chosen and lost else ""))
         self.table.setRowCount(len(groups))
         for n, g in enumerate(groups):
             r, i, k = g[0], g[0].item, g[0].key
@@ -1193,7 +1236,7 @@ class Window(QMainWindow):
                     cell.setForeground(theme.GREEN if r.quests_over else theme.GOLD if "mine" in states
                                        else theme.DIM)
                 self.table.setItem(n, col, cell)
-        checks = sum(r.verdict == "unknown" for r in self.results)
+        checks = sum(r.verdict == "unknown" for g in groups for r in g)
         self.status.emit(
             f"{(n := sum(len(g) for g in groups))} key{'s' * (n != 1)}, {checks} to check yourself. "
             + ("Could not update key info, some may be missing. " if self.guide.failed else "")

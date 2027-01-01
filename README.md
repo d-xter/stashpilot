@@ -16,7 +16,7 @@ The home screen has three sections: Stash, Map and Build. Paste a stash screensh
 **Stash**
 
 - **Sell to traders / Sell on flea**: paste a stash screenshot and see what to sell where
-- **Ammo** and **Keys**: which rounds to keep, what each key opens, and which keys you no longer
+- **Ammo** and **Keys**: which rounds to keep, what each key opens, the keys for one map only, and which keys you no longer
   need because their quests are completed
 - **Flea deals**: items that cost less on the flea than a trader pays
 

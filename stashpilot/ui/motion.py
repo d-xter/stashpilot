@@ -7,7 +7,7 @@ import sys
 
 from PySide6.QtCore import QEasingCurve, QEvent, QPointF, QRect, QRectF, QSize, Qt, QTimer, QVariantAnimation, Signal
 from PySide6.QtGui import QColor, QCursor, QFont, QIcon, QPainter, QPen
-from PySide6.QtWidgets import (QAbstractItemView, QAbstractScrollArea, QButtonGroup, QCheckBox, QComboBox, QFrame, QHBoxLayout, QMenu,
+from PySide6.QtWidgets import (QAbstractItemView, QAbstractScrollArea, QButtonGroup, QCheckBox, QComboBox, QFrame, QHBoxLayout, QLayout, QMenu,
                                QSizePolicy, QWidgetAction, QGraphicsView, QListView, QPushButton,
                                QTreeWidget, QWidget)
 from shiboken6 import isValid
@@ -213,6 +213,59 @@ class Shy(Button):
     def resizeEvent(self, e):
         super().resizeEvent(e)
         self.setText(self.full if self.width() >= self.wide() - 6 else "")
+
+
+class Flow(QLayout):
+    """One widget after the other, on as many lines as that takes."""
+
+    def __init__(self, parent=None, gap=6):
+        super().__init__(parent)
+        self.gap, self.parts = gap, []
+        self.setContentsMargins(0, 0, 0, 0)
+
+    def addItem(self, item):
+        self.parts.append(item)
+
+    def count(self):
+        return len(self.parts)
+
+    def itemAt(self, n):
+        return self.parts[n] if 0 <= n < len(self.parts) else None
+
+    def takeAt(self, n):
+        return self.parts.pop(n) if 0 <= n < len(self.parts) else None
+
+    def expandingDirections(self):
+        return Qt.Orientations()
+
+    def hasHeightForWidth(self):
+        return True
+
+    def heightForWidth(self, width):
+        return self.lay(QRect(0, 0, width, 0), False)
+
+    def setGeometry(self, rect):
+        super().setGeometry(rect)
+        self.lay(rect, True)
+
+    def sizeHint(self):
+        return self.minimumSize()
+
+    def minimumSize(self):
+        sizes = [i.sizeHint() for i in self.parts]
+        return QSize(max((s.width() for s in sizes), default=0), max((s.height() for s in sizes), default=0))
+
+    def lay(self, rect, move):
+        """-> the height that it takes"""
+        x = y = line = 0
+        for i in self.parts:
+            size = i.sizeHint()
+            if x and x + size.width() > rect.width():
+                x, y, line = 0, y + line + self.gap, 0
+            if move:
+                i.setGeometry(QRect(rect.x() + x, rect.y() + y, size.width(), size.height()))
+            x, line = x + size.width() + self.gap, max(line, size.height())
+        return y + line
 
 
 class Parts(QFrame):

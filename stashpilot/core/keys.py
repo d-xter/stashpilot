@@ -35,6 +35,12 @@ LOOSE = [(r"valuables", 3), (r"weapons\b|keycard|containers", 2),
 NUMBERS = {"two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "multiple": 3, "several": 3}
 
 
+def short_maps(maps):
+    """For the small label on a key"""
+    names = [SHORT_MAP.get(m, m) for m in maps]
+    return names[0] + (f" +{len(names) - 1}" if names[1:] else "") if names else "No map"
+
+
 @dataclass
 class KeyInfo:
     maps: list = field(default_factory=list)
@@ -56,8 +62,7 @@ class KeyInfo:
 
     @property
     def map_short(self):
-        names = [SHORT_MAP.get(m, m) for m in self.maps]
-        return names[0] + (f" +{len(names) - 1}" if names[1:] else "") if names else "No map"
+        return short_maps(self.maps)
 
 
 def _values(x):

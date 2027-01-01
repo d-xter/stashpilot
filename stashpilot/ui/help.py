@@ -45,6 +45,7 @@ HELP = {
     "keys": ("Keys", "Shows what each of your keys opens, and whether it is still of use.", [
         "Take a screenshot of your keys and press <b>Ctrl+V</b>.",
         "Each key gets its map and its use: good loot, a quest, or both. The list tells what is behind the lock.",
+        "Press a map above the screenshot to mark only the keys for that map. You can choose more than one.",
         "“Quest done” means that you completed every quest it is for. Click a key to read everything about it below the list."], [
         "To know which quests you completed, the app needs them: press <b>Sync quests</b> at the top.",
         "Some keys look exactly the same. Then all that it could be are listed."]),
